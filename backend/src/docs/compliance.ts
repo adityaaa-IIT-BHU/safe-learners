@@ -17,13 +17,14 @@ import {
   reminderStage,
   reminderStageLabel,
   type Compliance,
+  type ExpiryAction,
   type DocStatus,
   type DocSummary,
   type DocTypeKey,
 } from '../../../shared/documents';
 import { fullName, legacyVerificationDocs, normaliseExpiry } from '../../../shared/domain';
 import { DEFAULT_TIMEZONE, dayKey } from '../../../shared/time';
-import { APP_URL, FieldValue, db, deliverEmail, emailFor, logger, notify, notifyCybria, userFrom } from '../core';
+import { APP_URL, FieldValue, bookingFields, bookingFrom, db, deliverEmail, emailFor, historyEntry, logger, notify, notifyCybria, refundToWallet, userFrom } from '../core';
 import { SYSTEM, audit, docRef, getDocumentSettings, type Actor } from './store';
 
 const REGION = 'australia-southeast1';
@@ -83,11 +84,55 @@ export async function recomputeEligibility(uid: string, reason: string, actor: A
     if (prev && prev.eligible && !c.eligible) {
       await notify(uid, { type: 'document_compliance', title: 'Action needed on your documents', body: `New bookings are paused until this is fixed. ${describeCompliance(c)}.`, link: '/instructor/verification', email: false });
       await notifyCybria({ type: 'document_compliance', title: 'Instructor needs compliance action', body: `${fullName(user)}: ${describeCompliance(c)}`, link: `/cybria/documents?tab=compliance&instructor=${uid}` });
+      // An expired mandatory document (not one that is only missing or awaiting review) triggers the business's chosen action.
+      if (c.expired.length) await onExpired(uid, fullName(user), c, settings.expiryAction, actor);
     } else if (prev && !prev.eligible && c.eligible) {
       await notify(uid, { type: 'document_compliance', title: 'Your documents are up to date', body: 'All mandatory documents are verified. You can take new bookings.', link: '/instructor/verification', email: false });
     }
   }
   return c;
+}
+
+/**
+ * A mandatory document has expired. block_and_cancel: the instructor's future lessons and open
+ * proposals are cancelled and any wallet credit used is returned to each learner; review: the office is
+ * asked to decide; block: nothing more (new bookings are already stopped).
+ */
+async function onExpired(uid: string, name: string, c: Compliance, action: ExpiryAction, actor: Actor) {
+  const what = c.expired.map(docTypeLabel).join(', ');
+  if (action === 'review') {
+    await notify('admin', { type: 'document_compliance', title: `Decide ${name}'s booked lessons`, body: `${name}'s ${what} expired. New bookings are stopped; please decide whether to keep, move or cancel their booked lessons.`, link: `/admin/bookings?q=${encodeURIComponent(name)}&when=upcoming`, email: false });
+    return;
+  }
+  if (action !== 'block_and_cancel') return;
+  const now = new Date();
+  const snap = await db.collection('bookings').where('instructorId', '==', uid).where('startAt', '>=', now).get();
+  let cancelled = 0;
+  for (const d of snap.docs) {
+    const reason = `Instructor's ${what} expired`;
+    const done = await db.runTransaction(async tx => {
+      const b = bookingFrom(await tx.get(d.ref));
+      if (!b || b.kind !== 'lesson' || !['confirmed', 'proposed', 'late_cancel_requested'].includes(b.status)) return null;
+      const learner = b.learnerId ? userFrom(await tx.get(db.doc(`users/${b.learnerId}`))) : null;
+      const back = learner && b.status !== 'proposed' ? refundToWallet(tx, b, learner.walletBalance ?? 0, `Cancelled ${b.ref ?? ''}`.trim()) : { paymentStatus: b.paymentStatus, refunded: 0 };
+      tx.update(d.ref, {
+        ...bookingFields({ ...b, status: b.status === 'proposed' ? 'withdrawn' : 'cancelled', cancelledBy: 'admin', paymentStatus: back.paymentStatus, cancellationReason: reason }),
+        cancelledAt: FieldValue.serverTimestamp(),
+        history: FieldValue.arrayUnion(historyEntry(`Cancelled automatically: ${reason}`, 'system')),
+      });
+      return { b, refunded: back.refunded };
+    });
+    if (!done) continue;
+    cancelled++;
+    await notify(done.b.learnerId, { type: 'booking_cancelled', title: `Lesson ${done.b.ref ?? ''} cancelled`.trim(),
+      body: `Your lesson with ${name} on ${formatDocDateLong(dayKey(done.b.startAt))} had to be cancelled because the instructor's documents are not current.` +
+        (done.refunded > 0 ? ` $${done.refunded.toFixed(2)} is back in your wallet.` : '') + ' You can book another instructor or a new time any time.', link: `/learner/bookings/${done.b.id}` });
+  }
+  if (cancelled) {
+    await notify(uid, { type: 'document_compliance', title: `${cancelled} future lesson(s) cancelled`, body: `Because your ${what} expired, your future lessons were cancelled and learners were refunded. Upload your renewed document to take bookings again.`, link: '/instructor/verification', email: false });
+    await notify('admin', { type: 'document_compliance', title: `${cancelled} lesson(s) cancelled for ${name}`, body: `${name}'s ${what} expired, so their future lessons were cancelled automatically and learners refunded to their wallet.`, link: `/admin/bookings?q=${encodeURIComponent(name)}`, email: false });
+  }
+  await audit({ action: 'expiry_lessons_cancelled', actor, instructorId: uid, before: null, after: { cancelled }, reason: `Expired: ${what}`, details: { action } });
 }
 
 // ---------- Expiry reminders ----------

@@ -33,7 +33,7 @@ export const DOC_TYPES: DocTypeInfo[] = [
     fields: ['fullName', 'number', 'dateOfBirth', 'expiryDate', 'licenceClass', 'state', 'cardNumber'] },
   { key: 'instructorLicence', label: 'Driving instructor licence', category: 'Instructor Accreditation', hint: 'Your state-issued driving instructor licence or accreditation', needsState: true, expiryRequired: true,
     fields: ['fullName', 'number', 'accreditationType', 'issuingAuthority', 'issueDate', 'expiryDate', 'state'] },
-  { key: 'wwc', label: 'Working With Children Check', category: 'Working With Children Check', hint: 'Required to teach learners under 18', needsState: true, expiryRequired: true,
+  { key: 'wwc', label: 'Working With Children Check', category: 'Working With Children Check', hint: 'Required for every Safe Learners instructor', needsState: true, expiryRequired: true,
     fields: ['fullName', 'number', 'checkType', 'issuingAuthority', 'issueDate', 'expiryDate', 'checkStatus', 'state'] },
   { key: 'vehicleRego', label: 'Vehicle registration', category: 'Vehicle Registration', hint: 'Certificate of registration for your lesson vehicle', expiryRequired: true,
     fields: ['ownerName', 'plate', 'vin', 'expiryDate', 'state'] },
@@ -193,7 +193,21 @@ export interface DocumentSettings {
   monthlyPageLimit: number;
   /** Mandatory or optional, per document type. Approved by the business. */
   requirements: Record<DocTypeKey, 'mandatory' | 'optional'>;
+  /** What happens when a mandatory document expires (new bookings always stop). */
+  expiryAction: ExpiryAction;
 }
+
+/**
+ * block: stop new bookings only. block_and_cancel: also cancel the instructor's future lessons (learners
+ * refunded to their wallet). review: stop new bookings and ask an administrator to decide.
+ * SafeLearners chose block_and_cancel on 3 December 2026.
+ */
+export type ExpiryAction = 'block' | 'block_and_cancel' | 'review';
+export const EXPIRY_ACTIONS: Record<ExpiryAction, string> = {
+  block: 'Stop new bookings only (lessons already booked go ahead)',
+  block_and_cancel: 'Stop new bookings and cancel future lessons (learners refunded to their wallet)',
+  review: 'Stop new bookings; an administrator decides about booked lessons',
+};
 
 export const FEATURE_INFO: { key: AutomationFeature; label: string; help: string; master: boolean }[] = [
   { key: 'ocr', label: 'OCR', help: 'Reads the text of new uploads.', master: true },
@@ -232,6 +246,7 @@ export const DEFAULT_DOCUMENT_SETTINGS: DocumentSettings = {
     identity: 'optional',
     other: 'optional',
   },
+  expiryAction: 'block_and_cancel',
 };
 
 export function documentSettingsFrom(raw: Record<string, any> | null | undefined): DocumentSettings {
@@ -246,6 +261,7 @@ export function documentSettingsFrom(raw: Record<string, any> | null | undefined
     testMode: typeof raw?.testMode === 'boolean' ? raw.testMode : d.testMode,
     monthlyPageLimit: Number.isFinite(raw?.monthlyPageLimit) && raw!.monthlyPageLimit >= 0 ? Math.floor(raw!.monthlyPageLimit) : d.monthlyPageLimit,
     requirements,
+    expiryAction: raw?.expiryAction === 'block' || raw?.expiryAction === 'review' || raw?.expiryAction === 'block_and_cancel' ? raw.expiryAction : d.expiryAction,
   };
 }
 

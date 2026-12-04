@@ -41,6 +41,7 @@ export function actorFrom(req: CallableRequest, role: Actor['role']): Actor {
 }
 
 export type AuditAction =
+  | 'expiry_lessons_cancelled'
   | 'document_uploaded'
   | 'upload_rejected'
   | 'ocr_started'

@@ -197,6 +197,12 @@ export const adminDashboard = onCall(opts, async (req: CallableRequest) => {
     if (refunds?.some(r => r.status === 'awaiting_approval')) pending.push({ key: 'refunds', label: 'Refund requests awaiting approval', count: refunds.filter(r => r.status === 'awaiting_approval').length, to: '/admin/finance?tab=refunds', tone: 'warn' });
     if (refunds?.some(r => r.status !== 'awaiting_approval')) pending.push({ key: 'transfers', label: 'Approved refunds to transfer', count: refunds.filter(r => r.status !== 'awaiting_approval').length, to: '/admin/finance?tab=refunds', tone: 'warn' });
     if (outstanding?.length) pending.push({ key: 'invoices', label: 'Outstanding invoices', count: outstanding.length, to: '/admin/finance?tab=invoices', tone: 'warn' });
+    if (seeFinance) {
+      const drafts = await count(db.collection('payoutRuns').where('status', '==', 'draft'));
+      const toTransfer = await count(db.collection('payoutRuns').where('status', '==', 'approved'));
+      if (drafts) pending.push({ key: 'payouts', label: 'Instructor payout run awaiting approval', count: drafts, to: '/admin/finance?tab=payouts', tone: 'warn' });
+      if (toTransfer) pending.push({ key: 'payoutTransfers', label: 'Approved instructor payouts to transfer', count: toTransfer, to: '/admin/finance?tab=payouts', tone: 'warn' });
+    }
     if (seeFinance && reconOpen + syncAttention) pending.push({ key: 'payments', label: 'Payment and reconciliation issues', count: reconOpen + syncAttention, to: '/admin/finance?tab=reconciliation', tone: 'bad' });
     if (seeFinance) (tx ?? []).filter(t => t.type === 'credit_purchase' || t.type === 'refund').forEach(t => activity.push({ at: ts(t.createdAt)!.toISOString(), kind: 'payment',
       title: t.type === 'refund' ? 'Refund paid' : 'Payment recorded', detail: `$${Math.abs(Number(t.amount ?? 0)).toFixed(2)}${t.description ? ` · ${t.description}` : ''}`, to: '/admin/finance?tab=transactions' }));

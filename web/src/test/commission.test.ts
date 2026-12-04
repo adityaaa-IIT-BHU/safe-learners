@@ -9,9 +9,10 @@ const versions = [v('2026-11-01', 20, 10), v('2027-01-01', 22, 12)];
 const custom = (rate: number | null, effectiveFrom: string, createdMs = 1): CustomRateEntry => ({ id: `c-${effectiveFrom}-${rate}`, rate, effectiveFrom, createdMs });
 
 describe('which rate applies', () => {
-  test('before any structure is set, everyone uses the long-standing 15%', () => {
+  test('before any structure is set, everyone uses 10% + GST (agreed 3 Dec 2026)', () => {
     assert.deepEqual(activeVersion([], '2026-11-19'), INITIAL_VERSION);
-    assert.equal(resolveCommission({}, '2026-11-19').rate, 15);
+    assert.equal(resolveCommission({}, '2026-11-19').rate, 10);
+    assert.equal(resolveCommission({}, '2026-11-19').gst, true);
   });
   test('default rate for an instructor without a place or custom rate', () => {
     const r = resolveCommission({ versions }, '2026-11-19');
@@ -58,12 +59,17 @@ describe('which rate applies', () => {
 
 describe('amounts', () => {
   test('commission and earnings add up to the lesson price, to the cent', () => {
-    for (const [price, rate] of [[75, 15], [100, 12.5], [130, 10], [99.99, 17.5], [0, 20]]) {
-      const s = splitCommission(price, rate);
-      assert.equal(Math.round((s.commission + s.earnings) * 100), Math.round(price * 100));
+    for (const [price, rate] of [[75, 15], [100, 12.5], [130, 10], [99.99, 17.5], [0, 20], [73.33, 10]]) {
+      for (const gst of [false, true]) {
+        const s = splitCommission(price, rate, gst);
+        assert.equal(Math.round((s.commission + s.commissionGst + s.earnings) * 100), Math.round(price * 100));
+      }
     }
-    assert.deepEqual(splitCommission(100, 12.5), { commission: 12.5, earnings: 87.5 });
-    assert.deepEqual(splitCommission(75, 10), { commission: 7.5, earnings: 67.5 });
+    assert.deepEqual(splitCommission(100, 12.5), { commission: 12.5, commissionGst: 0, earnings: 87.5 });
+    assert.deepEqual(splitCommission(75, 10), { commission: 7.5, commissionGst: 0, earnings: 67.5 });
+  });
+  test('10% + GST on a $75 lesson: $7.50 commission, $0.75 GST, $66.75 to the instructor', () => {
+    assert.deepEqual(splitCommission(75, 10, true), { commission: 7.5, commissionGst: 0.75, earnings: 66.75 });
   });
   test('rates are validated', () => {
     for (const ok of [0, 10, 12.5, 99.99]) assert.equal(validRate(ok), true, String(ok));

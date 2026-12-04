@@ -4,7 +4,7 @@ import { collection, limit, query, where } from 'firebase/firestore';
 import { FlaskConical, Gauge, History, Pause, Play, ScanText, Settings2, ShieldCheck, Workflow } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import { DOC_TYPES, FEATURE_INFO, isActive, type AutomationFeature, type DocTypeKey, type DocumentSettings } from '@shared/documents';
+import { DOC_TYPES, EXPIRY_ACTIONS, FEATURE_INFO, isActive, type AutomationFeature, type DocTypeKey, type DocumentSettings, type ExpiryAction } from '@shared/documents';
 import { Badge, Button, Card, CardHeader, Input, Modal, PageHeader, Select, Textarea, cx } from '@/components/ui';
 import { CommissionManagement } from './CommissionManagement';
 import { api, errorMessage } from '@/lib/api';
@@ -178,6 +178,19 @@ function DocumentVerificationSettings() {
       </Card>
 
       <Card className="mt-4">
+        <CardHeader title={<span className="flex items-center gap-2"><ShieldCheck className="size-5" />When a mandatory document expires</span>}
+          subtitle="Chosen by SafeLearners. New bookings always stop until a renewed document is verified." />
+        <div className="space-y-2 p-5">
+          {(Object.keys(EXPIRY_ACTIONS) as ExpiryAction[]).map(k => (
+            <label key={k} className="flex items-start gap-2 text-sm">
+              <input type="radio" name="expiryAction" className="mt-0.5" checked={s.expiryAction === k} onChange={() => { setReason(''); setPending({ patch: { expiryAction: k }, title: 'Change what happens when a document expires?', action: 'Save', body: EXPIRY_ACTIONS[k] }); }} />
+              <span>{EXPIRY_ACTIONS[k]}{k === 'block_and_cancel' && <span className="text-ink-500"> · current choice of SafeLearners (3 Dec 2026)</span>}</span>
+            </label>
+          ))}
+        </div>
+      </Card>
+
+      <Card className="mt-4">
         <CardHeader title={<span className="flex items-center gap-2"><History className="size-5" />Settings history</span>} />
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
@@ -186,7 +199,7 @@ function DocumentVerificationSettings() {
               {[...history].sort((a, b) => (b.atMs ?? 0) - (a.atMs ?? 0)).map(h => {
                 const key = h.details?.setting as string;
                 const fmt = (o: any) => { const v = o?.[key]; return typeof v === 'boolean' ? (v ? (key === 'testMode' ? 'On' : 'Enabled') : (key === 'testMode' ? 'Off' : 'Paused')) : String(v ?? '—'); };
-                return <tr key={h.id}><td className="px-5 py-2">{h.at ? h.at.toLocaleString('en-AU', { dateStyle: 'medium', timeStyle: 'short' }) : '—'}</td><td className="px-5 py-2">{h.actor?.name}</td><td className="px-5 py-2">{key?.startsWith('requirements.') ? `Mandatory: ${DOC_TYPES.find(t => t.key === key.split('.')[1])?.label}` : key === 'monthlyPageLimit' ? 'Monthly page limit' : key === 'testMode' ? 'Test mode' : label(key)}</td><td className="px-5 py-2">{fmt(h.before)}</td><td className="px-5 py-2">{fmt(h.after)}</td><td className="px-5 py-2">{h.reason ?? '—'}</td></tr>;
+                return <tr key={h.id}><td className="px-5 py-2">{h.at ? h.at.toLocaleString('en-AU', { dateStyle: 'medium', timeStyle: 'short' }) : '—'}</td><td className="px-5 py-2">{h.actor?.name}</td><td className="px-5 py-2">{key?.startsWith('requirements.') ? `Mandatory: ${DOC_TYPES.find(t => t.key === key.split('.')[1])?.label}` : key === 'monthlyPageLimit' ? 'Monthly page limit' : key === 'expiryAction' ? 'When a document expires' : key === 'testMode' ? 'Test mode' : label(key)}</td><td className="px-5 py-2">{fmt(h.before)}</td><td className="px-5 py-2">{fmt(h.after)}</td><td className="px-5 py-2">{h.reason ?? '—'}</td></tr>;
               })}
             </tbody>
           </table>

@@ -65,7 +65,7 @@ export function Reports() {
 
   return (
     <>
-      <PageHeader title="Reports" subtitle={`Earnings are shown after the Safe Learners service fee (your current rate: ${commission.rate}%${commission.summary?.upcoming ? `; ${commission.summary.upcoming.rate}% for lessons booked from ${commission.summary.upcoming.effectiveFrom.split('-').reverse().join('/')}` : ''}). Each lesson uses the rate it was booked at.`} />
+      <PageHeader title="Reports" subtitle={`Earnings are shown after the Safe Learners service fee (your current rate: ${commission.rate}%${commission.gst ? ' + GST' : ''}${commission.summary?.upcoming ? `; ${commission.summary.upcoming.rate}% for lessons booked from ${commission.summary.upcoming.effectiveFrom.split('-').reverse().join('/')}` : ''}). Each lesson uses the rate it was booked at.`} />
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Stat label="This month" value={formatMoney(r.thisMonth)} />
         <Stat label={r.fyLabel} value={formatMoney(r.fy)} sub="Financial year to date" />

@@ -90,6 +90,10 @@ export const api = {
   adminCancelBooking: callable<{ bookingId: string; refund: 'refund' | 'fee'; reason: string }, { ok: true; refunded: number }>('adminCancelBooking'),
   adminMoveBooking: callable<{ bookingId: string; startAt: string; reason: string; outsideHours?: boolean }, { ok: true }>('adminMoveBooking'),
   adminBookingNote: callable<{ bookingId: string; text: string }, { ok: true }>('adminBookingNote'),
+  payoutBuildNow: callable<Record<string, never>, { ok: true; runId: string; instructors: number; lessons: number; held: number; net: number }>('payoutBuildNow'),
+  payoutApprove: callable<{ runId: string }, { ok: true; statements: number }>('payoutApprove'),
+  payoutMarkPaid: callable<{ runId: string; instructorId: string; reference: string; paidDate: string }, { ok: true; runPaid: boolean }>('payoutMarkPaid'),
+  payoutCancel: callable<{ runId: string; reason: string }, { ok: true }>('payoutCancel'),
   createEvent: callable<
     {
       kind?: 'event' | 'open';
@@ -173,7 +177,7 @@ export const api = {
   documentUsage: callable<Record<string, never>, { pages: number; estimatedUsd: number; queued: number; waiting: number; failed: number }>('documentUsage'),
 
   // Commission
-  saveCommissionSettings: callable<{ defaultRate: number; introEnabled: boolean; introRate: number; introPlaces: number; effectiveFrom: string; reason: string }, { ok: true; allocation: { allocated: string[]; excluded: string[]; remaining: number } | null }>('saveCommissionSettings'),
+  saveCommissionSettings: callable<{ defaultRate: number; introEnabled: boolean; introRate: number; introPlaces: number; gstOnCommission?: boolean; effectiveFrom: string; reason: string }, { ok: true; allocation: { allocated: string[]; excluded: string[]; remaining: number } | null }>('saveCommissionSettings'),
   setInstructorCommission: callable<{ uid: string; rate: number | null; effectiveFrom: string; reason: string }, { ok: true; effective: { rate: number; category: string; effectiveFrom: string } }>('setInstructorCommission'),
   cancelScheduledCommission: callable<{ id: string; uid?: string; reason: string }, { ok: true }>('cancelScheduledCommission'),
   allocateIntroNow: callable<Record<string, never>, { allocated: string[]; excluded: string[]; remaining: number; places: number }>('allocateIntroNow'),

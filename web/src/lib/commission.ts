@@ -18,6 +18,9 @@ export interface LedgerEntry {
   rate: number;
   category: CommissionCategory;
   commission: number;
+  /** GST charged on the commission (0 when none). */
+  commissionGst?: number;
+  gstOnCommission?: boolean;
   earnings: number;
   status: LedgerStatus;
   inheritedFrom?: string | null;
@@ -25,8 +28,9 @@ export interface LedgerEntry {
 
 export interface CommissionSummary {
   rate: number;
+  gst?: boolean;
   category: CommissionCategory;
-  upcoming: { rate: number; category: CommissionCategory; effectiveFrom: string } | null;
+  upcoming: { rate: number; gst?: boolean; category: CommissionCategory; effectiveFrom: string } | null;
   introPlace: number | null;
   asOf: string;
 }
@@ -78,10 +82,11 @@ export function useInstructorCommission(uid: string | null | undefined) {
   const { data: ledger } = useCommissionLedger(uid ?? null);
   const byBooking = useMemo(() => new Map(ledger.map(l => [l.bookingId, l])), [ledger]);
   const rate = summary?.rate ?? INITIAL_VERSION.defaultRate;
+  const gst = summary ? summary.gst === true : INITIAL_VERSION.gstOnCommission === true;
   const forBooking = (b: { id: string; price?: number }) => {
     const l = byBooking.get(b.id);
-    if (l) return { rate: l.rate, commission: l.commission, earnings: l.earnings, fixed: true };
-    return { rate, ...splitCommission(b.price ?? 0, rate), fixed: false };
+    if (l) return { rate: l.rate, gst: l.gstOnCommission === true, commission: l.commission, commissionGst: l.commissionGst ?? 0, earnings: l.earnings, fixed: true };
+    return { rate, gst, ...splitCommission(b.price ?? 0, rate, gst), fixed: false };
   };
-  return { summary, rate, forBooking };
+  return { summary, rate, gst, forBooking };
 }

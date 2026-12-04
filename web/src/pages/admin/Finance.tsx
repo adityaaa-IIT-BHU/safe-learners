@@ -10,9 +10,10 @@ import { api, errorMessage } from '@/lib/api';
 import { toDate, useDoc, useQuery } from '@/lib/data';
 import { mapFinanceTx, mapInvoice, mapRefund, type FinanceTx, type InvoiceView, type RefundView } from '@/lib/finance';
 import { db } from '@/lib/firebase';
+import { Payouts } from './Payouts';
 import { useAllUsers } from './Overview';
 
-type Tab = 'overview' | 'invoices' | 'transactions' | 'refunds' | 'customers' | 'reconciliation' | 'audit' | 'settings';
+type Tab = 'overview' | 'invoices' | 'transactions' | 'refunds' | 'payouts' | 'customers' | 'reconciliation' | 'audit' | 'settings';
 
 const sydneyToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Sydney' }).format(new Date());
 const when = (d?: Date) => (d ? d.toLocaleString('en-AU', { dateStyle: 'medium', timeStyle: 'short' }) : '—');
@@ -69,6 +70,7 @@ export function AdminFinance() {
         { value: 'invoices', label: 'Invoices', count: data.invoices.length },
         { value: 'transactions', label: 'Transactions', count: failed.length || undefined },
         { value: 'refunds', label: 'Refunds', count: awaiting.length || undefined },
+        { value: 'payouts', label: 'Instructor payouts' },
         { value: 'customers', label: 'Customers', count: data.customers.filter(c => c.matchStatus === 'review').length || undefined },
         { value: 'reconciliation', label: 'Reconciliation', count: openIssues.length || undefined },
         { value: 'audit', label: 'Audit trail' },
@@ -77,6 +79,7 @@ export function AdminFinance() {
       <div className="mt-4">
         {tab === 'overview' && <Overview data={data} users={users} status={status} onTab={setTab} />}
         {tab === 'invoices' && <Invoices invoices={data.invoices} />}
+        {tab === 'payouts' && <Payouts />}
         {tab === 'transactions' && <Transactions txs={data.txs} customers={data.customers} />}
         {tab === 'refunds' && <Refunds refunds={data.refunds} txs={data.txs} users={users} />}
         {tab === 'customers' && <Customers customers={data.customers} txs={data.txs} />}

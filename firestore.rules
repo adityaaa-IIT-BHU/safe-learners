@@ -115,6 +115,10 @@ service cloud.firestore {
       match /transactions/{id} {
         allow read: if isSelf(uid) || can('wallet', 'v');
       }
+      // The instructor's copy of each approved payout statement (written by Cloud Functions).
+      match /payoutStatements/{runId} {
+        allow read: if isSelf(uid) || can('finance', 'v');
+      }
     }
 
     match /bookings/{id} {
@@ -246,6 +250,14 @@ service cloud.firestore {
 
     // Cybria Super Admin only (written only by Cloud Functions): client admin accounts, roles, the
     // admin audit trail and login history. A client admin can read only their own account record.
+    // Instructor payout runs and statements (written by Cloud Functions only).
+    match /payoutRuns/{runId} {
+      allow read: if can('finance', 'v');
+      match /statements/{uid} {
+        allow read: if can('finance', 'v');
+      }
+    }
+
     match /adminAccounts/{uid} {
       allow read: if isSuper() || isSelf(uid);
     }

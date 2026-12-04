@@ -381,6 +381,7 @@ function diffSettings(a: DocumentSettings, b: DocumentSettings) {
   for (const f of FEATURE_INFO) if (a.features[f.key] !== b.features[f.key]) changes.push({ key: f.key, before: a.features[f.key], after: b.features[f.key] });
   if (a.testMode !== b.testMode) changes.push({ key: 'testMode', before: a.testMode, after: b.testMode });
   if (a.monthlyPageLimit !== b.monthlyPageLimit) changes.push({ key: 'monthlyPageLimit', before: a.monthlyPageLimit, after: b.monthlyPageLimit });
+  if (a.expiryAction !== b.expiryAction) changes.push({ key: 'expiryAction', before: a.expiryAction, after: b.expiryAction });
   for (const t of DOC_TYPE_KEYS) if (a.requirements[t] !== b.requirements[t]) changes.push({ key: `requirements.${t}`, before: a.requirements[t], after: b.requirements[t] });
   return changes;
 }

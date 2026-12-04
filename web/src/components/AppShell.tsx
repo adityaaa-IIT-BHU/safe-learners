@@ -65,6 +65,7 @@ const NAV: Record<Role, NavItem[]> = {
     { to: '/instructor/calendar-settings', label: 'Calendar settings', icon: SlidersHorizontal },
     { to: '/instructor/pricing', label: 'Pricing', icon: CircleDollarSign },
     { to: '/instructor/reports', label: 'Reports', icon: ChartColumn },
+    { to: '/instructor/payouts', label: 'Payouts', icon: Landmark },
     { to: '/instructor/reviews', label: 'Reviews', icon: Star },
     { to: '/instructor/profile', label: 'Profile & vehicle', icon: CarFront },
     { to: '/instructor/verification', label: 'Verification', icon: BadgeCheck },

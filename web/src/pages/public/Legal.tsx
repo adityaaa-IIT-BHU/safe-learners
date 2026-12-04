@@ -7,7 +7,7 @@ import { FREE_CANCELLATION_HOURS } from '@shared/domain';
 import { PublicLayout, SUPPORT_EMAIL } from './Layout';
 
 const DRAFT = true;
-const UPDATED = '20 November 2026';
+const UPDATED = '4 December 2026';
 const BUSINESS = 'Safe Learners Australia (ABN 74 679 772 840)';
 
 function LegalPage({ title, children }: { title: string; children: ReactNode }) {
@@ -45,7 +45,7 @@ export function Terms() {
       <h2>3. Bookings, changes and cancellations</h2>
       <ul>
         <li>A booking is confirmed when it appears as confirmed in your account.</li>
-        <li>You can cancel or reschedule without charge up to {FREE_CANCELLATION_HOURS} hours before the lesson. Closer to the lesson, you can ask to cancel; your instructor (or the Safe Learners office) decides whether a cancellation fee applies.</li>
+        <li>You can cancel or reschedule without charge up to {FREE_CANCELLATION_HOURS} hours before the lesson. Closer to the lesson, you can ask to cancel; your instructor (or the Safe Learners office) decides whether a cancellation fee applies. Our full cancellation and refund policy applies.</li>
         <li>If an instructor or the Safe Learners office cancels or moves a lesson, you will be told, and any lesson credit used is returned to your wallet unless a fee was agreed.</li>
         <li>Instructors can propose lesson times; a proposal that is not accepted in time lapses automatically.</li>
       </ul>
@@ -61,7 +61,8 @@ export function Terms() {
       <ul>
         <li>Instructors must hold, and keep current, the licences, checks and registrations required for driving instruction (including a driver licence, driving instructor licence, Working With Children Check and vehicle registration).</li>
         <li>Instructors upload these documents for checking. An instructor whose required documents are missing or expired may be unable to take new bookings.</li>
-        <li>Safe Learners keeps a commission from lesson fees as agreed with each instructor.</li>
+        <li>Safe Learners keeps a service fee (commission) plus GST from each lesson, as set out in the instructor agreement, and pays instructors every fortnight by bank transfer. Each payout comes with an activity statement, a tax invoice for the service fee and a payout summary.</li>
+        <li>If a required document expires, the instructor can’t take new bookings and their future lessons are cancelled, with learners refunded to their wallet, until a renewed document is verified.</li>
       </ul>
 
       <h2>6. Reviews and conduct</h2>
@@ -108,7 +109,7 @@ export function Privacy() {
       <p>Instructor verification documents are read automatically by an OCR service that processes them in the United States. Only the document image is sent, and the results are stored back in Australia. We take reasonable steps to ensure overseas providers protect the information in line with the Australian Privacy Principles.</p>
 
       <h2>5. Keeping it safe and how long we keep it</h2>
-      <p>Information is stored with access controls, encryption in transit and regular backups. We keep records for as long as your account is active and as long as the law requires afterwards (for example, financial records). Unneeded document data is removed on a schedule.</p>
+      <p>Information is stored with access controls, encryption in transit and daily backups. We keep account, booking, payment and instructor document records for at least five years after they are created, or longer where the law requires. Temporary data used only to read a document automatically is deleted on a schedule.</p>
 
       <h2>6. Your choices and rights</h2>
       <ul>

@@ -47,6 +47,7 @@ const Availability = page(() => import('@/pages/instructor/Availability'), 'Avai
 const CalendarSettings = page(() => import('@/pages/instructor/CalendarSettings'), 'CalendarSettings');
 const AdminReviews = page(() => import('@/pages/admin/Reviews'), 'AdminReviews');
 const Pricing = page(() => import('@/pages/instructor/Pricing'), 'Pricing');
+const InstructorPayouts = page(() => import('@/pages/instructor/Payouts'), 'InstructorPayouts');
 const Reports = page(() => import('@/pages/instructor/Reports'), 'Reports');
 const Reviews = page(() => import('@/pages/instructor/Reviews'), 'Reviews');
 const ProfileEdit = page(() => import('@/pages/instructor/ProfileEdit'), 'ProfileEdit');
@@ -140,6 +141,7 @@ export default function App() {
               <Route path="calendar-settings" element={<CalendarSettings />} />
               <Route path="pricing" element={<Pricing />} />
               <Route path="reports" element={<Reports />} />
+              <Route path="payouts" element={<InstructorPayouts />} />
               <Route path="reviews" element={<Reviews />} />
               <Route path="profile" element={<ProfileEdit />} />
               <Route path="verification" element={<Verification />} />
