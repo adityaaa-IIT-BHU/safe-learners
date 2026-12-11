@@ -1,5 +1,5 @@
-import { strict as assert } from 'node:assert';
-import { describe, test } from 'vitest';
+// Calendar subscription feed: content, statuses, privacy between roles, escaping and line folding.
+import { assert, describe, test } from 'vitest';
 import { buildFeed, fold, icsText } from '@shared/calendarFeed';
 import type { Booking } from '@shared/domain';
 
@@ -29,14 +29,14 @@ describe('calendar feed', () => {
     const ics = buildFeed([b({ status: 'cancelled', cancellationReason: 'Instructor unwell' })], 'learner', opts);
     assert.match(ics, /STATUS:CANCELLED/);
     assert.match(ics, /SUMMARY:Cancelled: /);
-    assert.doesNotMatch(ics, /VALARM/);
+    assert.notMatch(ics, /VALARM/);
   });
   test('proposals are tentative; personal time only in the instructor’s calendar; extra open hours never', () => {
     assert.match(buildFeed([b({ status: 'proposed' })], 'learner', opts), /STATUS:TENTATIVE/);
     const ev = b({ id: 'e1', kind: 'event', title: 'Dentist', learnerId: undefined });
     assert.match(buildFeed([ev], 'instructor', opts), /SUMMARY:Dentist/);
-    assert.doesNotMatch(buildFeed([ev], 'learner', opts), /Dentist/);
-    assert.doesNotMatch(buildFeed([b({ id: 'o1', kind: 'open', title: 'Extra hours' })], 'instructor', opts), /BEGIN:VEVENT/);
+    assert.notMatch(buildFeed([ev], 'learner', opts), /Dentist/);
+    assert.notMatch(buildFeed([b({ id: 'o1', kind: 'open', title: 'Extra hours' })], 'instructor', opts), /BEGIN:VEVENT/);
   });
   test('text is escaped and long lines are folded at 75 octets', () => {
     assert.equal(icsText('a,b;c\\d\ne'), 'a\\,b\\;c\\\\d\\ne');
