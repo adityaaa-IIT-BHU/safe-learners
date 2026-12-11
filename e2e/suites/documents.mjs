@@ -9,7 +9,8 @@ const { check, results } = checker();
 const SPEC = new URL('./specimens/', import.meta.url);
 const BUCKET = 'australiadrivingproj.firebasestorage.app';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const until = async (fn, ms = 60000) => { const end = Date.now() + ms; let v; while (Date.now() < end) { v = await fn().catch(() => null); if (v) return v; await sleep(700); } return v; };
+// Waits longer than the OCR client's own 90-second timeout plus a retry, so a slow connection doesn't fail a correct result.
+const until = async (fn, ms = 180000) => { const end = Date.now() + ms; let v; while (Date.now() < end) { v = await fn().catch(() => null); if (v) return v; await sleep(700); } return v; };
 const vId = n => `v${String(n).padStart(3, '0')}`;
 
 // ---------- Setup: fresh emulators, admin, dummy instructors ----------
