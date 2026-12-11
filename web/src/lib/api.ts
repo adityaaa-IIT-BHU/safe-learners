@@ -90,6 +90,7 @@ export const api = {
   adminCancelBooking: callable<{ bookingId: string; refund: 'refund' | 'fee'; reason: string }, { ok: true; refunded: number }>('adminCancelBooking'),
   adminMoveBooking: callable<{ bookingId: string; startAt: string; reason: string; outsideHours?: boolean }, { ok: true }>('adminMoveBooking'),
   adminBookingNote: callable<{ bookingId: string; text: string }, { ok: true }>('adminBookingNote'),
+  calendarFeedLink: callable<{ reset?: boolean }, { url: string; reset?: boolean }>('calendarFeedLink'),
   payoutBuildNow: callable<Record<string, never>, { ok: true; runId: string; instructors: number; lessons: number; held: number; net: number }>('payoutBuildNow'),
   payoutApprove: callable<{ runId: string }, { ok: true; statements: number }>('payoutApprove'),
   payoutMarkPaid: callable<{ runId: string; instructorId: string; reference: string; paidDate: string }, { ok: true; runPaid: boolean }>('payoutMarkPaid'),

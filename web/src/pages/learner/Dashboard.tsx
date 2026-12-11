@@ -18,6 +18,7 @@ import { formatDate, formatTimeRange } from '@shared/time';
 import { useAuth, useProfile } from '@/auth/AuthProvider';
 import { AddToCalendarButton, BookingRow } from '@/components/booking';
 import { Avatar, Badge, Button, ButtonLink, Card, CardHeader, EmptyState, Skeleton, Stat, Tabs, formatMoney } from '@/components/ui';
+import { CalendarSyncButton } from '@/components/CalendarSync';
 import { useBookings, useUser } from '@/lib/data';
 import { greeting, timeUntil } from '@/lib/format';
 import { CancelButton, ProposalActions, RateButton, RescheduleButton, ReviewModal, SwitchInstructorButton } from './actions';
@@ -58,9 +59,12 @@ export function LearnerDashboard() {
 
   return (
     <div className="space-y-8">
-      <div className="animate-slide-up">
-        <p className="text-sm font-semibold text-ink-500">{greeting()}</p>
-        <h1 className="text-3xl font-extrabold tracking-tight">{me.firstName} 👋</h1>
+      <div className="flex flex-wrap items-end justify-between gap-3 animate-slide-up">
+        <div>
+          <p className="text-sm font-semibold text-ink-500">{greeting()}</p>
+          <h1 className="text-3xl font-extrabold tracking-tight">{me.firstName} 👋</h1>
+        </div>
+        <CalendarSyncButton />
       </div>
 
       {proposals.length > 0 && (

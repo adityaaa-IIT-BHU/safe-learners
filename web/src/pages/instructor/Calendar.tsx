@@ -16,6 +16,7 @@ import {
 } from '@shared/time';
 import { useAuth, useProfile } from '@/auth/AuthProvider';
 import { Button, Card, PageHeader, Segmented, cx } from '@/components/ui';
+import { CalendarSyncButton } from '@/components/CalendarSync';
 import { useBookings } from '@/lib/data';
 import { EventModal, type EventMode } from './actions';
 
@@ -95,6 +96,7 @@ export function Calendar() {
         subtitle="Click any empty time to propose a lesson or block it out."
         actions={
           <>
+            <CalendarSyncButton />
             <Segmented value={view} onChange={setView} options={[{ value: 'day', label: 'Day' }, { value: 'week', label: 'Week' }, { value: 'month', label: 'Month' }]} className="w-56 [&_button]:py-1.5 [&_button]:text-center" />
             <div className="relative">
               <Button variant="secondary" icon={<CalendarPlus className="size-4" />} onClick={() => setNewOpen(o => !o)} disabled={readOnly}>New <ChevronDown className="size-4" /></Button>
