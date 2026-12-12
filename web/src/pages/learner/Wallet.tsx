@@ -8,6 +8,7 @@ import { refundableAmount } from '@shared/finance';
 import { formatDate } from '@shared/time';
 import { useAuth, useProfile } from '@/auth/AuthProvider';
 import { PaymentBadge, PaymentLines, lessonLabel } from '@/components/booking';
+import { PayByCardButton, TestModeNote, useCardPayments, useCardReturn } from '@/components/CardPayment';
 import { RefundStatusBadge } from '@/components/finance';
 import { Badge, Button, Card, CardHeader, EmptyState, Input, Modal, PageHeader, Select, Textarea, cx, formatMoney } from '@/components/ui';
 import { api, errorMessage } from '@/lib/api';
@@ -26,6 +27,8 @@ export function Wallet() {
   );
   const [choice, setChoice] = useState<CreditPackageId>('package-10h');
   const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const card = useCardPayments();
+  useCardReturn();
 
   const quote = creditPackagePrice(choice);
   const hours = quote.hours;
@@ -68,7 +71,15 @@ export function Wallet() {
                 <span className="font-semibold">Total</span>
                 <span className="text-2xl font-extrabold">{formatMoney(quote.total)}</span>
               </div>
-              <Button size="lg" className="w-full" icon={<CreditCard className="size-5" />} onClick={() => setCheckoutOpen(true)}>Continue to payment</Button>
+              {card?.enabled ? (
+                <>
+                  <PayByCardButton className="w-full" request={{ purpose: 'wallet_topup', packageId: choice }}>Pay {formatMoney(quote.total)} by card</PayByCardButton>
+                  {card.testMode && <TestModeNote />}
+                  <p className="text-center text-xs text-ink-500">Secure payment by Stripe. Your card details never reach Safe Learners.</p>
+                </>
+              ) : (
+                <Button size="lg" className="w-full" icon={<CreditCard className="size-5" />} disabled={!card} onClick={() => setCheckoutOpen(true)}>Continue to payment</Button>
+              )}
             </div>
           </Card>
 

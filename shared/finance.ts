@@ -34,6 +34,8 @@ export interface AccountingSettings {
   prepaymentAccount: string | null;
   /** Bank account (Xero code) manual top-ups are received into, and refunds paid from. */
   topupBankAccount: string | null;
+  /** Optional: Xero bank account for card payments (the Stripe balance). Empty = the top-up bank account. */
+  cardBankAccount: string | null;
   refundBankAccount: string | null;
   promotionsAccount: string | null;
   goodwillAccount: string | null;
@@ -65,6 +67,7 @@ export const DEFAULT_ACCOUNTING_SETTINGS: AccountingSettings = {
   cancellationFeeTaxType: null,
   prepaymentAccount: null,
   topupBankAccount: null,
+  cardBankAccount: null,
   refundBankAccount: null,
   promotionsAccount: null,
   goodwillAccount: null,
@@ -289,6 +292,8 @@ export const CREDIT_CATEGORIES: Record<CreditCategory, { label: string; cash: bo
   correction: { label: 'Administrative correction', cash: false, tx: 'correction_credit' },
 };
 export const PAYMENT_METHODS = { bank_transfer: 'Bank transfer', cash: 'Cash', card_terminal: 'Card (in person)', other: 'Other' } as const;
+/** Every way credit can be paid for, for display: the manual methods above plus online card payments. */
+export const PAYMENT_METHOD_LABELS: Record<string, string> = { ...PAYMENT_METHODS, card: 'Card (online, Stripe)' };
 export type PaymentMethod = keyof typeof PAYMENT_METHODS;
 
 // ---------- Refunds ----------

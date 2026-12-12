@@ -191,7 +191,8 @@ async function syncPrepayment(t: Tx, s: AccountingSettings): Promise<string> {
       BankTransactions: [{
         Type: 'RECEIVE-PREPAYMENT',
         Contact: { ContactID: contactId },
-        BankAccount: accountRef(s.topupBankAccount!),
+        // Card payments land in Stripe first: its own Xero bank account when one is set.
+        BankAccount: accountRef(t.paymentMethod === 'card' && s.cardBankAccount ? s.cardBankAccount : s.topupBankAccount!),
         Date: t.date,
         Reference: t.reference,
         LineAmountTypes: creditMode(s),

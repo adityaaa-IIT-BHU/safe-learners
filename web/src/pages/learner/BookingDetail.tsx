@@ -1,9 +1,10 @@
 import { ArrowLeft, CarFront, Clock, GraduationCap, MapPin, Phone, Star, StickyNote } from 'lucide-react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { DRIVING_EXPERIENCE, LESSON_TYPES, PROPOSAL_EXPIRY_HOURS, displayRef, fullName, isExpiredProposal, learnerCanReview, proposalExpiry, type Booking } from '@shared/domain';
+import { DRIVING_EXPERIENCE, LESSON_TYPES, PROPOSAL_EXPIRY_HOURS, displayRef, fullName, isExpiredProposal, learnerCanReview, proposalExpiry, walletPaidOf, type Booking } from '@shared/domain';
 import { formatDate, formatTime, formatTimeRange } from '@shared/time';
 import { useAuth } from '@/auth/AuthProvider';
 import { AddToCalendarButton, BookingTimeline, PaymentBadge, PaymentLines, StatusBadge } from '@/components/booking';
+import { PayByCardButton, TestModeNote, useCardPayments, useCardReturn } from '@/components/CardPayment';
 import { Avatar, Button, ButtonLink, Card, CardHeader, EmptyState, PageHeader, PageLoader, formatMoney } from '@/components/ui';
 import { useBooking, useUser } from '@/lib/data';
 import { CancelButton, ProposalActions, RescheduleButton, ReviewModal } from './actions';
@@ -14,6 +15,8 @@ export function LearnerBookingDetail() {
   const [params, setParams] = useSearchParams();
   const { data: booking, loading } = useBooking(id);
   const { data: instructor } = useUser(booking?.instructorId);
+  const card = useCardPayments();
+  useCardReturn();
 
   if (loading) return <PageLoader />;
   if (!booking || booking.learnerId !== uid) {
@@ -21,6 +24,10 @@ export function LearnerBookingDetail() {
   }
 
   const canReview = learnerCanReview(booking);
+  const owing = Math.round(((booking.price ?? 0) - walletPaidOf(booking)) * 100) / 100;
+  const canPayByCard = !!card?.enabled && booking.kind === 'lesson' && owing > 0.005
+    && ['confirmed', 'late_cancel_requested', 'completed'].includes(booking.status)
+    && (booking.paymentStatus === undefined || booking.paymentStatus === 'unpaid' || booking.paymentStatus === 'part_paid');
 
   return (
     <>
@@ -68,6 +75,12 @@ export function LearnerBookingDetail() {
               <p className="text-3xl font-extrabold">{formatMoney(booking.price)}</p>
             </div>
             <div className="px-5 pb-5 empty:hidden"><PaymentLines booking={booking} /></div>
+            {canPayByCard && (
+              <div className="space-y-3 border-t border-ink-100 p-5 dark:border-ink-800">
+                <PayByCardButton size="md" className="w-full sm:w-auto" request={{ purpose: 'lesson_balance', bookingId: booking.id }}>Pay {formatMoney(owing)} by card</PayByCardButton>
+                {card?.testMode && <TestModeNote />}
+              </div>
+            )}
           </Card>
 
           <Card>

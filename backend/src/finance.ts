@@ -95,7 +95,7 @@ export interface LedgerInput {
   customerId: string;
   amount: number;
   description: string;
-  source: 'booking' | 'cancellation' | 'reschedule' | 'late_cancel_fee' | 'admin' | 'referral' | 'refund' | 'system' | 'balance_payment';
+  source: 'booking' | 'cancellation' | 'reschedule' | 'late_cancel_fee' | 'admin' | 'referral' | 'refund' | 'system' | 'balance_payment' | 'card';
   bookingId?: string;
   invoiceId?: string;
   invoiceNumber?: string;
@@ -412,7 +412,7 @@ async function recordCredit(uid: string, walletTxId: string, w: Record<string, a
     if ((await tx.get(TX.doc(id))).exists) return false;
     tx.create(TX.doc(id), ledgerDoc({
       type, customerId: uid, amount: w.amount, creditTotal: w.amount, walletTxId,
-      source: type === 'promo_credit' ? 'referral' : 'admin', createdBy: w.addedBy ?? 'system',
+      source: type === 'promo_credit' ? 'referral' : w.paymentMethod === 'card' ? 'card' : 'admin', createdBy: w.addedBy ?? 'system',
       description: `${w.note ?? 'Wallet credit'}`.slice(0, 200), reference: `${prefix}-${refId(walletTxId)}`,
       relatedId: w.referralOf ?? undefined,
       extra: { paymentMethod: w.paymentMethod ?? null, paymentReference: w.paymentReference ?? null, category },
@@ -827,7 +827,7 @@ export const cancelApprovedRefund = onCall(opts, async req => {
 const ACCOUNT_FIELDS = [
   'sellerModel', 'lineAmountTypes', 'lessonAccount', 'lessonTaxType', 'feeAccount', 'feeTaxType', 'instructorPayableAccount',
   'instructorTaxTypeRegistered', 'instructorTaxTypeUnregistered', 'cancellationFeeAccount', 'cancellationFeeTaxType', 'prepaymentAccount',
-  'topupBankAccount', 'refundBankAccount', 'promotionsAccount', 'goodwillAccount', 'adjustmentsAccount', 'openingCreditAccount', 'creditTaxType',
+  'topupBankAccount', 'cardBankAccount', 'refundBankAccount', 'promotionsAccount', 'goodwillAccount', 'adjustmentsAccount', 'openingCreditAccount', 'creditTaxType',
 ] as const;
 
 /** Saves the accounting settings. Switching finance on needs every setting the chosen treatment requires. */

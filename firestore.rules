@@ -194,6 +194,10 @@ service cloud.firestore {
     match /refundRequests/{id} {
       allow read: if can('finance', 'v') || (signedIn() && resource.data.customerId == request.auth.uid);
     }
+    // Card payments (Stripe): written only by Cloud Functions. stripeEvents has no rule, so it's server only.
+    match /cardPayments/{id} {
+      allow read: if can('finance', 'v') || (signedIn() && resource.data.uid == request.auth.uid);
+    }
     match /financeTransactions/{id} {
       allow read: if can('finance', 'v');
     }

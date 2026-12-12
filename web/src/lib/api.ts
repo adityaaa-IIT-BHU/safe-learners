@@ -4,6 +4,8 @@ import type { DrivingExperience, LessonType, PlaceInput, ServiceArea, Verificati
 
 /** Upcoming extra hours an instructor opened for one suburb. */
 export interface AreaHours { start: string; end: string; areas: ServiceArea[] }
+/** How a card payment went, after the learner comes back from Stripe's payment page. */
+export interface CardPaymentResult { paymentId: string; status: string; amount: number; purpose: 'wallet_topup' | 'lesson_balance'; bookingId: string | null; appliedAmount: number | null }
 import { functions } from './firebase';
 
 function callable<Req, Res>(name: string) {
@@ -142,6 +144,9 @@ export const api = {
   resolveReconciliationIssue: callable<{ id: string; note: string }, { ok: true }>('resolveReconciliationIssue'),
   resolveCustomerMatch: callable<{ customerId: string; action: 'link' | 'create' }, { ok: true }>('resolveCustomerMatch'),
   payInvoiceFromWallet: callable<{ invoiceId: string }, { paid: number }>('payInvoiceFromWallet'),
+  cardPaymentSettings: callable<Record<string, never>, { enabled: boolean; testMode: boolean; webhook: boolean }>('cardPaymentSettings'),
+  createCardCheckout: callable<{ purpose: 'wallet_topup'; packageId: string } | { purpose: 'lesson_balance'; bookingId: string }, { url: string; paymentId: string }>('createCardCheckout'),
+  confirmCardPayment: callable<{ paymentId: string; cancel?: boolean }, CardPaymentResult>('confirmCardPayment'),
   requestRefund: callable<{ amount: number; reason: string; sourceTxId?: string; invoiceId?: string; customerId?: string }, { id: string; number: string }>('requestRefund'),
   decideRefund: callable<{ id: string; approve: boolean; reason?: string }, { ok: true }>('decideRefund'),
   confirmRefundTransfer: callable<{ id: string; transferReference: string; transferDate: string }, { ok: true }>('confirmRefundTransfer'),

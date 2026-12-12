@@ -3,17 +3,18 @@ import { AlertTriangle, ArrowLeftRight, CheckCircle2, FileText, RefreshCw, Rotat
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { FINANCE_TX, INVOICE_STATUS, REFUND_STATUS, SYNC_STATUS, missingSettings, money, settingsFrom, type AccountingSettings, type FinanceTxType } from '@shared/finance';
+import { FINANCE_TX, INVOICE_STATUS, PAYMENT_METHOD_LABELS, REFUND_STATUS, SYNC_STATUS, missingSettings, money, settingsFrom, type AccountingSettings, type FinanceTxType } from '@shared/finance';
 import { InvoiceDetail, InvoiceStatusBadge, RefundStatusBadge, SyncBadge, auDate } from '@/components/finance';
 import { Badge, Button, Card, CardHeader, EmptyState, Input, Modal, PageHeader, Select, Stat, Tabs, Textarea, cx, formatMoney } from '@/components/ui';
 import { api, errorMessage } from '@/lib/api';
 import { toDate, useDoc, useQuery } from '@/lib/data';
 import { mapFinanceTx, mapInvoice, mapRefund, type FinanceTx, type InvoiceView, type RefundView } from '@/lib/finance';
 import { db } from '@/lib/firebase';
+import { CardPayments } from './CardPayments';
 import { Payouts } from './Payouts';
 import { useAllUsers } from './Overview';
 
-type Tab = 'overview' | 'invoices' | 'transactions' | 'refunds' | 'payouts' | 'customers' | 'reconciliation' | 'audit' | 'settings';
+type Tab = 'overview' | 'invoices' | 'transactions' | 'refunds' | 'cards' | 'payouts' | 'customers' | 'reconciliation' | 'audit' | 'settings';
 
 const sydneyToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Sydney' }).format(new Date());
 const when = (d?: Date) => (d ? d.toLocaleString('en-AU', { dateStyle: 'medium', timeStyle: 'short' }) : '—');
@@ -70,6 +71,7 @@ export function AdminFinance() {
         { value: 'invoices', label: 'Invoices', count: data.invoices.length },
         { value: 'transactions', label: 'Transactions', count: failed.length || undefined },
         { value: 'refunds', label: 'Refunds', count: awaiting.length || undefined },
+        { value: 'cards', label: 'Card payments' },
         { value: 'payouts', label: 'Instructor payouts' },
         { value: 'customers', label: 'Customers', count: data.customers.filter(c => c.matchStatus === 'review').length || undefined },
         { value: 'reconciliation', label: 'Reconciliation', count: openIssues.length || undefined },
@@ -80,6 +82,7 @@ export function AdminFinance() {
         {tab === 'overview' && <Overview data={data} users={users} status={status} onTab={setTab} />}
         {tab === 'invoices' && <Invoices invoices={data.invoices} />}
         {tab === 'payouts' && <Payouts />}
+        {tab === 'cards' && <CardPayments />}
         {tab === 'transactions' && <Transactions txs={data.txs} customers={data.customers} />}
         {tab === 'refunds' && <Refunds refunds={data.refunds} txs={data.txs} users={users} />}
         {tab === 'customers' && <Customers customers={data.customers} txs={data.txs} />}
@@ -256,7 +259,7 @@ function Transactions({ txs, customers }: { txs: FinanceTx[]; customers: (Record
               ['Sync status', SYNC_STATUS[open.syncStatus as keyof typeof SYNC_STATUS]?.label ?? open.syncStatus], ['Xero ID', open.xeroId ?? '—'],
               ['Attempts', String(open.attempts ?? 0)], ['Last attempt', when(open.lastAttemptAt)],
               ...(open.isCredit ? [['Credit added', formatMoney(open.creditTotal ?? 0)], ['Credit unused', formatMoney(open.creditRemaining ?? 0)]] : []),
-              ...(open.paymentReference ? [['Payment', `${open.paymentMethod ?? ''} · ${open.paymentReference}`]] : []),
+              ...(open.paymentReference ? [['Payment', `${PAYMENT_METHOD_LABELS[open.paymentMethod ?? ''] ?? open.paymentMethod ?? ''} · ${open.paymentReference}`]] : []),
             ] as [string, string][]).map(([k, v]) => <div key={k}><dt className="text-xs font-semibold uppercase text-ink-400">{k}</dt><dd className="break-all">{v}</dd></div>)}
             {open.pieces && open.pieces.length > 0 && <div className="sm:col-span-2"><dt className="text-xs font-semibold uppercase text-ink-400">Credit used</dt><dd>{open.pieces.map(p => <span key={p.sourceId} className="block">{formatMoney(p.amount)} from {p.sourceId} {p.done ? '✓ in Xero' : '(not yet in Xero)'}</span>)}</dd></div>}
             {open.lastError && <div className="sm:col-span-2 rounded-xl bg-red-50 p-3 text-red-800 dark:bg-red-500/10 dark:text-red-300"><dt className="text-xs font-semibold uppercase">Error</dt><dd>{open.lastError}</dd></div>}
@@ -550,6 +553,7 @@ function SettingsForm({ settings }: { settings: AccountingSettings }) {
           {acct('promotionsAccount', 'Referral / promotional credit account')}{acct('goodwillAccount', 'Goodwill credit account')}
           {acct('adjustmentsAccount', 'Administrative correction account')}{acct('openingCreditAccount', 'Opening credit account', 'For wallet credit that existed before the start date.')}
           {bank('topupBankAccount', 'Bank account manual top-ups are paid into')}{bank('refundBankAccount', 'Bank account refunds are paid from')}
+          {bank('cardBankAccount', 'Bank account for card payments (Stripe), optional: empty uses the top-up account')}
         </div>
       </Card>
       <Card>

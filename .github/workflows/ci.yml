@@ -44,7 +44,7 @@ jobs:
           npm install -g firebase-tools@15
       - name: Test-only emulator settings
         run: |
-          printf 'SUPER_ADMIN_EMAILS=super.admin@test.local\nADMIN_EMAILS=legacy.admin@test.local\nAPP_URL=http://localhost:5173\n' > backend/.env.local
+          printf 'SUPER_ADMIN_EMAILS=super.admin@test.local\nADMIN_EMAILS=legacy.admin@test.local\nAPP_URL=http://localhost:5173\nSTRIPE_SECRET_KEY=sk_test_e2e_fake\nSTRIPE_WEBHOOK_SECRET=whsec_e2e_test\nSTRIPE_API_BASE=http://127.0.0.1:12111\n' > backend/.env.local
       - name: Build backend
         run: npm --prefix backend run build
       - name: End-to-end suites (emulators)

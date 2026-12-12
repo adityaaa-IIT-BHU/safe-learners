@@ -23,8 +23,8 @@ export function StatusBadge({ booking }: { booking: Pick<Booking, 'status' | 'ex
 
 export function PaymentBadge({ booking }: { booking: Pick<Booking, 'paymentStatus'> }) {
   const map = {
-    paid: { tone: 'green', label: 'Paid from wallet' },
-    part_paid: { tone: 'amber', label: 'Part paid from wallet' },
+    paid: { tone: 'green', label: 'Paid' },
+    part_paid: { tone: 'amber', label: 'Part paid' },
     unpaid: { tone: 'slate', label: 'Payment due' },
     refunded: { tone: 'blue', label: 'Refunded' },
     charged: { tone: 'red', label: 'Late cancellation fee' },
@@ -38,7 +38,7 @@ export function PaymentLines({ booking }: { booking: Pick<Booking, 'paymentStatu
   const price = booking.price ?? 0;
   const fromWallet = walletPaidOf(booking);
   const lines: [string, number][] = [];
-  if (fromWallet > 0) lines.push([booking.paymentStatus === 'refunded' ? 'Returned to your wallet' : 'Paid from wallet', fromWallet]);
+  if (fromWallet > 0) lines.push([booking.paymentStatus === 'refunded' ? 'Returned to your wallet' : 'Paid (wallet credit or card)', fromWallet]);
   const due = price - fromWallet;
   if (due > 0 && ['unpaid', 'part_paid'].includes(booking.paymentStatus ?? 'unpaid') && ['confirmed', 'proposed', 'late_cancel_requested'].includes(booking.status)) {
     lines.push(['Due before the lesson', due]);

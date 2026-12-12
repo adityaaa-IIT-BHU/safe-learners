@@ -212,11 +212,16 @@ export function walletEntry(
     referralOf?: string;
     /** A later payment of a lesson's outstanding balance. */
     balancePayment?: boolean;
+    /** Paid by card: the cardPayments record. */
+    cardPaymentId?: string;
   },
+  /** A fixed id makes the entry safe to write twice (card payments); otherwise a new id. */
+  docId?: string,
 ): number {
   const balanceAfter = Math.round((currentBalance + amount) * 100) / 100;
   tx.update(db.doc(`users/${userId}`), { walletBalance: balanceAfter });
-  tx.set(db.collection(`users/${userId}/transactions`).doc(), {
+  const col = db.collection(`users/${userId}/transactions`);
+  tx.set(docId ? col.doc(docId) : col.doc(), {
     amount,
     balanceAfter,
     ...entry,
