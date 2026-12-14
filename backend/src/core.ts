@@ -5,6 +5,7 @@ import { HttpsError, type CallableRequest } from 'firebase-functions/v2/https';
 import { logger } from 'firebase-functions/v2';
 import { dayKey } from '../../shared/time';
 import { MODULES, allows, isSuperOnlyModule, type Action, type ModuleKey, type Perms } from '../../shared/access';
+import { TWO_STEP_MESSAGE, securityFrom, twoStepSatisfied, type SecuritySettings, type TwoStepToken } from '../../shared/security';
 import {
   formatBookingRef,
   normaliseBooking,
@@ -77,12 +78,39 @@ export function requireAuth(req: CallableRequest): string {
 const SUPER_ADMIN_UIDS = listEnv('SUPER_ADMIN_UIDS');
 const SUPER_ADMIN_EMAILS = listEnv('SUPER_ADMIN_EMAILS').map(e => e.toLowerCase());
 
+/** The configured Super Admin accounts (uids, and emails that count once verified). */
+export const superAdminConfig = () => ({ uids: [...SUPER_ADMIN_UIDS], emails: [...SUPER_ADMIN_EMAILS] });
+
 export function isSuperAccount(uid: string, token: { email?: string; email_verified?: boolean }): boolean {
   if (SUPER_ADMIN_UIDS.includes(uid)) return true;
   return !!token.email && token.email_verified === true && SUPER_ADMIN_EMAILS.includes(token.email.toLowerCase());
 }
 
-export const isSuper = (req: CallableRequest) => req.auth?.token.sa === true && isSuperAccount(req.auth.uid, req.auth.token);
+/** Super Admin with a sign-in that meets the two-step rule (a Super Admin without the code has no access). */
+export const isSuper = (req: CallableRequest) => req.auth?.token.sa === true && isSuperAccount(req.auth.uid, req.auth.token) && twoStepSatisfied(req.auth.token as TwoStepToken);
+
+// ---------- Two-step sign-in for administrators ----------
+let securityCache: { at: number; s: SecuritySettings } | null = null;
+/** integrations/security, re-read every few seconds. */
+export async function securitySettings(fresh = false): Promise<SecuritySettings> {
+  if (!fresh && securityCache && Date.now() - securityCache.at < 5_000) return securityCache.s;
+  const s = securityFrom((await db.doc('integrations/security').get()).data());
+  securityCache = { at: Date.now(), s };
+  return s;
+}
+export const forgetSecuritySettings = () => { securityCache = null; };
+const hasSecondFactor = (req: CallableRequest) => !!(req.auth?.token as TwoStepToken | undefined)?.firebase?.sign_in_second_factor;
+/**
+ * Refuses an administrator's sign-in that skipped the second step. The sign-in token says when two-step
+ * is required (claim set at sign-in); the live setting catches tokens issued before it was turned on.
+ */
+async function requireTwoStep(req: CallableRequest) {
+  const token = req.auth!.token as TwoStepToken & { admin?: unknown };
+  if (token.admin !== true) return;
+  if (!twoStepSatisfied(token) || ((await securitySettings()).adminTwoStep === 'required' && !hasSecondFactor(req))) {
+    throw new HttpsError('permission-denied', TWO_STEP_MESSAGE, { twoStep: true });
+  }
+}
 
 const acctCache = new Map<string, { at: number; acct: { status: string; perms: Perms } | null }>();
 /** A client admin's live account (status and permissions), re-read every few seconds so changes bite at once. */
@@ -98,13 +126,17 @@ export const forgetAdminAccount = (uid: string) => acctCache.delete(uid);
 
 export function requireSuperAdmin(req: CallableRequest): string {
   const uid = requireAuth(req);
-  if (!isSuper(req)) throw new HttpsError('permission-denied', 'Cybria Super Admin only.');
+  if (!isSuper(req)) {
+    if (req.auth!.token.sa === true && !twoStepSatisfied(req.auth!.token as TwoStepToken)) throw new HttpsError('permission-denied', TWO_STEP_MESSAGE, { twoStep: true });
+    throw new HttpsError('permission-denied', 'Cybria Super Admin only.');
+  }
   return uid;
 }
 
 /** Any active admin (super, or a client admin whose account is active). */
 export async function requireAnyAdmin(req: CallableRequest): Promise<string> {
   const uid = requireAuth(req);
+  await requireTwoStep(req);
   if (isSuper(req)) return uid;
   if (req.auth!.token.admin !== true || (await adminAccountOf(uid))?.status !== 'active') throw new HttpsError('permission-denied', 'Admins only.');
   return uid;
@@ -113,6 +145,7 @@ export async function requireAnyAdmin(req: CallableRequest): Promise<string> {
 /** The admin may perform `action` in `module` (always true for Cybria Super Admin). Enforced on the server. */
 export async function requirePermission(req: CallableRequest, module: ModuleKey, action: Action): Promise<string> {
   const uid = requireAuth(req);
+  await requireTwoStep(req);
   if (isSuper(req)) return uid;
   if (isSuperOnlyModule(module)) throw new HttpsError('permission-denied', 'Cybria Super Admin only.');
   const acct = req.auth!.token.admin === true ? await adminAccountOf(uid) : null;
@@ -304,9 +337,16 @@ export async function notifyAdmins(n: NotificationInput): Promise<void> {
   for (const email of adminEmails()) await sendEmail(email, `[Admin] ${n.title}`, `${n.body}\n\n${APP_URL}${n.link ?? ''}`);
 }
 
-/** Notifications for Cybria Super Admins only (document verification, OCR and automation). */
+/**
+ * Document verification, OCR and automation alerts: to Cybria Super Admins, and (except OCR settings
+ * alerts, which link to /cybria/ocr) to client admins with Document Verification access, who check
+ * documents in their own panel.
+ */
 export async function notifyCybria(n: NotificationInput): Promise<void> {
   await notify('cybria', { ...n, email: false });
+  if (n.link?.startsWith('/cybria/documents')) {
+    await notify('documents', { ...n, link: n.link.replace('/cybria/documents', '/admin/verifications'), email: false });
+  }
 }
 
 export async function emailFor(userId: string): Promise<string | undefined> {

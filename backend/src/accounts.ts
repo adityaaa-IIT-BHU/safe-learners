@@ -33,9 +33,14 @@ export const onboardUser = onCall(opts, async req => {
   // Access level: Cybria Super Admin (server configuration), an active client admin account, or none.
   const want = await desiredClaims(uid, req.auth!.token);
   const shouldBeAdmin = want.admin === true;
-  if (shouldBeAdmin !== (req.auth!.token.admin === true) || (want.sa === true) !== (req.auth!.token.sa === true)) {
+  if (['admin', 'sa', 'mfa'].some(k => (want[k] === true) !== (req.auth!.token[k] === true))) {
     await auth.setCustomUserClaims(uid, want);
     claimsChanged = true;
+  }
+  // Two-step status for the Super Admin's security screen (client admins: on their admin account).
+  if (shouldBeAdmin && want.sa !== true) {
+    const factors = (await auth.getUser(uid)).multiFactor?.enrolledFactors ?? [];
+    await db.doc(`adminAccounts/${uid}`).set({ twoStep: { enrolled: factors.length > 0, checkedAt: FieldValue.serverTimestamp() } }, { merge: true });
   }
 
   const ref = db.doc(`users/${uid}`);

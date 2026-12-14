@@ -3,8 +3,8 @@
 // own admin login. Super Admins themselves are set only in server configuration (SUPER_ADMIN_*).
 import { randomUUID } from 'node:crypto';
 import { onCall, type CallableRequest } from 'firebase-functions/v2/https';
-import { BUILT_IN_ROLES, RETIRED_ROLES, cleanPerms, type AdminStatus, type Perms } from '../../shared/access';
-import { APP_URL, FieldValue, Timestamp, auth, db, fail, forgetAdminAccount, isAdminAccount, isSuper, isSuperAccount, logger, requireAuth, requireSuperAdmin, userFrom } from './core';
+import { BUILT_IN_ROLES, DOCUMENT_ROLES, RETIRED_ROLES, cleanPerms, type AdminStatus, type Perms } from '../../shared/access';
+import { APP_URL, FieldValue, Timestamp, auth, db, fail, forgetAdminAccount, isAdminAccount, isSuperAccount, logger, requireAuth, requireSuperAdmin, securitySettings, userFrom } from './core';
 
 const opts = { region: 'australia-southeast1', cors: true };
 const acctRef = (uid: string) => db.doc(`adminAccounts/${uid}`);
@@ -36,7 +36,7 @@ async function ensureRoles() {
   const snap = await db.collection('adminRoles').get();
   if (snap.empty) {
     const batch = db.batch();
-    for (const r of BUILT_IN_ROLES) batch.set(roleRef(r.id), { name: r.name, description: r.description, perms: r.perms, builtIn: true, createdAt: FieldValue.serverTimestamp() });
+    for (const r of BUILT_IN_ROLES) batch.set(roleRef(r.id), { name: r.name, description: r.description, perms: r.perms, builtIn: true, documentsGranted: true, createdAt: FieldValue.serverTimestamp() });
     await batch.commit();
     return;
   }
@@ -51,6 +51,25 @@ async function ensureRoles() {
     await adminAudit(null, { action: 'role_changed', targetName: r.name, before: { perms: r.perms ?? {} }, after: { perms: cleaned, ...(retire ? { retired: true } : {}) },
       reason: 'Document verification and OCR moved to Cybria Super Admin only' });
   }
+  // 14 Dec 2026: SafeLearners check instructor documents by hand (no OCR purchase for now), so the
+  // built-in roles that run instructors gain Document Verification. Added once to each saved copy (a
+  // later removal by Cybria sticks), and to the admins who use that role unchanged.
+  for (const d of snap.docs) {
+    const add = DOCUMENT_ROLES[d.id];
+    const r = d.data();
+    if (!add || r.documentsGranted === true) continue;
+    const before = (r.perms ?? {}) as Perms;
+    const perms = cleanPerms({ ...before, documents: [...new Set([...(before.documents ?? ''), ...add])].join('') });
+    await d.ref.update({ perms, documentsGranted: true, updatedAt: FieldValue.serverTimestamp() });
+    await adminAudit(null, { action: 'role_changed', targetName: r.name, before: { perms: before }, after: { perms }, reason: 'Manual document checks by client administrators (SafeLearners, 14 Dec 2026)' });
+    const users = await db.collection('adminAccounts').where('roleId', '==', d.id).get();
+    for (const u of users.docs) {
+      if (u.data().customised === true) continue;
+      await u.ref.update({ perms, updatedAt: FieldValue.serverTimestamp() });
+      forgetAdminAccount(u.id);
+      await adminAudit(null, { action: 'permissions_changed', targetUid: u.id, targetName: u.data().email ?? u.id, before: { perms: u.data().perms ?? {} }, after: { perms }, reason: `Role ${r.name} gained Document Verification` });
+    }
+  }
 }
 
 // ---------- Claims ----------
@@ -62,8 +81,13 @@ async function ensureRoles() {
  * Client Main Admin role the first time they sign in.
  */
 export async function desiredClaims(uid: string, token: { email?: string; email_verified?: boolean }): Promise<Record<string, boolean>> {
-  if (isSuperAccount(uid, token)) return { admin: true, sa: true };
+  // mfa: this administrator must sign in with a second step (an authenticator code). Read fresh: a
+  // cached value could leave out the requirement for a sign-in just after it was switched on.
+  const mfa: Record<string, boolean> = (await securitySettings(true)).adminTwoStep === 'required' ? { mfa: true } : {};
+  if (isSuperAccount(uid, token)) return { admin: true, sa: true, ...mfa };
   let acct = (await acctRef(uid).get()).data();
+  // Role updates (e.g. new modules for built-in roles) reach existing admins at their next sign-in.
+  if (acct) { await ensureRoles(); acct = (await acctRef(uid).get()).data(); }
   if (!acct && isAdminAccount(uid, token)) {
     await ensureRoles();
     const role = (await roleRef('client_main_admin').get()).data();
@@ -72,10 +96,10 @@ export async function desiredClaims(uid: string, token: { email?: string; email_
     await acctRef(uid).set(acct);
     await adminAudit(null, { action: 'admin_migrated', targetUid: uid, after: { roleId: 'client_main_admin' }, reason: 'Listed in the existing admin configuration' });
   }
-  return acct?.status === 'active' ? { admin: true } : {};
+  return acct?.status === 'active' ? { admin: true, ...mfa } : {};
 }
 
-async function applyClaims(uid: string, opts2: { revoke?: boolean } = {}) {
+export async function applyClaims(uid: string, opts2: { revoke?: boolean } = {}) {
   const user = await auth.getUser(uid);
   const want = await desiredClaims(uid, { email: user.email, email_verified: user.emailVerified });
   await auth.setCustomUserClaims(uid, want);
@@ -259,11 +283,13 @@ export const ensureAdminRoles = onCall(opts, async req => {
 /** Called by the app when an admin (client or Super Admin) starts a session. */
 export const recordAdminLogin = onCall(opts, async req => {
   const uid = requireAuth(req);
-  const sa = isSuper(req);
+  // Who they are (not whether this sign-in has access yet): a Super Admin still setting up two-step sign-in is recorded as one.
+  const sa = req.auth!.token.sa === true && isSuperAccount(uid, req.auth!.token);
   if (!sa && req.auth!.token.admin !== true) return { ok: false };
   const at = Date.now();
   await db.collection('adminLogins').add({ uid, email: req.auth!.token.email ?? null, sa, ip: ipOf(req), userAgent: String(req.rawRequest?.headers?.['user-agent'] ?? '').slice(0, 200) || null,
-    authTime: req.auth!.token.auth_time ?? null, at: FieldValue.serverTimestamp(), atMs: at });
+    authTime: req.auth!.token.auth_time ?? null, secondFactor: (req.auth!.token as { firebase?: { sign_in_second_factor?: string } }).firebase?.sign_in_second_factor ?? null,
+    at: FieldValue.serverTimestamp(), atMs: at });
   if (!sa) await acctRef(uid).set({ lastLoginAt: FieldValue.serverTimestamp(), lastLoginMs: at }, { merge: true });
   return { ok: true };
 });

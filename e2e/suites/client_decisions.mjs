@@ -25,21 +25,25 @@ const cur = anchor + Math.floor((Date.parse(`${day(new Date())}T00:00:00Z`) - an
 const lastStart = new Date(cur - 14 * 864e5).toISOString().slice(0, 10), lastEnd = addDays(lastStart, 13);
 await setDoc(`users/${learner.uid}`, { walletBalance: 500 }, ['walletBalance']);
 
-// ---------- 1. Commission: 10% + GST by default ----------
+// ---------- 1. Commission: 10% including GST by default (14 Dec 2026; was 10% + GST) ----------
 let r = await call('createBooking', learner.token, { instructorId: bik.uid, lessonType: 'lesson-1h', startAt: at(dayAhead(3), '10:00').toISOString(), pickupLocation: '1 Main St, Blacktown NSW 2148', pickupLat: -33.771, pickupLng: 150.906 });
 check('Commission', 'A lesson can be booked', !!r.bookingId, r.error);
 let led = await waitFor(`commissionLedger/${r.bookingId}`);
-check('Commission', 'Default is 10% + GST: $75 lesson → $7.50 fee + $0.75 GST, instructor $66.75', led?.rate === 10 && led.gstOnCommission === true && led.commission === 7.5 && led.commissionGst === 0.75 && led.earnings === 66.75, JSON.stringify(led && { rate: led.rate, c: led.commission, g: led.commissionGst, e: led.earnings }));
+check('Commission', 'Default is 10% including GST: $75 lesson → $6.82 fee + $0.68 GST ($7.50), instructor $67.50', led?.rate === 10 && led.gstOnCommission === true && led.gstIncluded === true && led.commission === 6.82 && led.commissionGst === 0.68 && led.earnings === 67.5, JSON.stringify(led && { rate: led.rate, c: led.commission, g: led.commissionGst, e: led.earnings }));
 r = await call('saveCommissionSettings', sup.token, { defaultRate: 12, introEnabled: false, introRate: 12, introPlaces: 0, gstOnCommission: false, effectiveFrom: day(new Date()), reason: 'Admin can change the rate' });
 check('Commission', 'Admin can change the percentage and GST setting', r.ok === true, r.error);
 r = await call('createBooking', learner.token, { instructorId: bik.uid, lessonType: 'lesson-1h', startAt: at(dayAhead(4), '10:00').toISOString(), pickupLocation: '1 Main St, Blacktown NSW 2148', pickupLat: -33.771, pickupLng: 150.906 });
 led = await waitFor(`commissionLedger/${r.bookingId}`);
 check('Commission', 'New lessons use the new structure (12%, no GST); earlier lessons keep theirs', led?.rate === 12 && led.commissionGst === 0 && led.earnings === 66 && (await getDoc(`commissionLedger/${(await list('commissionLedger')).find(l => l.rate === 10).id}`)).rate === 10);
 const changes = await list('commissionChanges');
-check('Commission', 'The change is recorded with GST before and after', changes.some(c => c.after?.gstOnCommission === false && c.before?.gstOnCommission === true));
-await call('saveCommissionSettings', sup.token, { defaultRate: 10, introEnabled: false, introRate: 10, introPlaces: 0, gstOnCommission: true, effectiveFrom: day(new Date()), reason: 'Back to 10% + GST' });
+check('Commission', 'The change is recorded with GST before and after', changes.some(c => c.after?.gstOnCommission === false && c.before?.gstOnCommission === true && c.before?.gstIncluded === true));
+await call('saveCommissionSettings', sup.token, { defaultRate: 10, introEnabled: false, introRate: 10, introPlaces: 0, gstOnCommission: true, gstIncluded: false, effectiveFrom: day(new Date()), reason: 'Plus GST still available' });
+r = await call('createBooking', learner.token, { instructorId: bik.uid, lessonType: 'lesson-1h', startAt: at(dayAhead(5), '10:00').toISOString(), pickupLocation: '1 Main St, Blacktown NSW 2148', pickupLat: -33.771, pickupLng: 150.906 });
+led = await waitFor(`commissionLedger/${r.bookingId}`);
+check('Commission', '"Plus GST" is still available: $75 → $7.50 + $0.75 GST, instructor $66.75', led?.gstIncluded === false && led.commission === 7.5 && led.commissionGst === 0.75 && led.earnings === 66.75, JSON.stringify(led && { c: led.commission, g: led.commissionGst, e: led.earnings }));
+await call('saveCommissionSettings', sup.token, { defaultRate: 10, introEnabled: false, introRate: 10, introPlaces: 0, gstOnCommission: true, gstIncluded: true, effectiveFrom: day(new Date()), reason: 'Back to 10% including GST' });
 const summary = await getDoc(`users/${bik.uid}/private/commission`);
-check('Commission', 'Instructor’s rate summary shows 10% with GST', summary?.rate === 10 && summary?.gst === true, JSON.stringify(summary));
+check('Commission', 'Instructor’s rate summary shows 10% including GST', summary?.rate === 10 && summary?.gst === true && summary?.gstIncluded === true, JSON.stringify(summary));
 
 // ---------- 2. Fortnightly payouts ----------
 const lesson = async (id, dayKey, extra) => {
@@ -65,7 +69,7 @@ check('Payouts', `Draft prepared for the last fortnight (${lastStart} to ${lastE
 const run = await getDoc(`payoutRuns/${lastStart}`);
 const st = await getDoc(`payoutRuns/${lastStart}/statements/${bik.uid}`);
 check('Payouts', 'Paid lesson and kept late-cancellation fee are paid; unpaid lesson is on hold', st?.lines?.length === 2 && st.held?.length === 1 && st.held[0].bookingId === 'p_unpaid' && st.lines.some(l => l.kind === 'late_fee'), JSON.stringify(st && { lines: st.lines.length, held: st.held.length }));
-check('Payouts', 'Totals: $150 value, $15 fee, $1.50 GST, $133.50 payout', st.totals.gross === 150 && st.totals.commission === 15 && st.totals.commissionGst === 1.5 && st.totals.net === 133.5, JSON.stringify(st.totals));
+check('Payouts', 'Totals: $150 value, $13.64 fee + $1.36 GST ($15 = 10% incl. GST), $135 payout', st.totals.gross === 150 && st.totals.commission === 13.64 && st.totals.commissionGst === 1.36 && st.totals.net === 135 && st.lines.every(l => l.gstIncluded === true), JSON.stringify(st.totals));
 check('Payouts', 'Bank details masked; billing name and ABN carried for the invoice', st.bankMasked === 'BSB 062-*** · account ****678' && st.billingName === 'Bik Driving School' && st.billingAbn === '12 345 678 901', st.bankMasked);
 check('Payouts', 'Each instructor gets their own statement (missing bank account flagged)', (await getDoc(`payoutRuns/${lastStart}/statements/${other.uid}`))?.bankMissing === true && run.instructors === 2);
 check('Payouts', 'Instructors can’t see the run or draft statements', (await read(`payoutRuns/${lastStart}`, bik)) === 403 && (await read(`payoutRuns/${lastStart}/statements/${bik.uid}`, bik)) === 403 && (await read(`users/${bik.uid}/payoutStatements/${lastStart}`, bik)) === 404);

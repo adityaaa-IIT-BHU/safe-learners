@@ -65,7 +65,7 @@ const fileBase = (st: StatementDoc) => `${st.instructorName.replace(/[^A-Za-z0-9
 export async function downloadActivityStatement(st: StatementDoc) {
   const { pdf, W, M, y: y0 } = await start('ACTIVITY STATEMENT', st, [['Period', period(st)], ['Lessons', String(st.totals.lessons)], ['Status', st.status === 'paid' ? 'Paid' : st.status === 'approved' ? 'Approved' : 'Draft']]);
   let y = table(pdf, M, W, y0, ['Date', 'Booking', 'Learner', 'Lesson', 'Price', 'Fee', 'GST', 'You earn'],
-    st.lines.map(l => [auDate(l.lessonDay), l.ref ?? '—', (l.learnerName ?? '—').slice(0, 22), lessonLabel(l.lessonType, l.kind).slice(0, 26), aud(l.price), `${aud(l.commission)} (${l.rate}%)`, aud(l.commissionGst), aud(l.earnings)]),
+    st.lines.map(l => [auDate(l.lessonDay), l.ref ?? '—', (l.learnerName ?? '—').slice(0, 22), lessonLabel(l.lessonType, l.kind).slice(0, 26), aud(l.price), `${aud(l.commission)} (${l.rate}%${l.gstIncluded ? ' incl. GST' : ''})`, aud(l.commissionGst), aud(l.earnings)]),
     ['l', 'l', 'l', 'l', 'r', 'r', 'r', 'r'], [0.1, 0.12, 0.16, 0.2, 0.1, 0.13, 0.08, 0.11]);
   y = sums(pdf, W, M, y, [['Lesson value', aud(st.totals.gross)], ['Service fee', `-${aud(st.totals.commission)}`], ['GST on service fee', `-${aud(st.totals.commissionGst)}`], ['Your earnings', aud(st.totals.net), true]]);
   if (st.held?.length) {
@@ -81,10 +81,14 @@ export async function downloadActivityStatement(st: StatementDoc) {
 export async function downloadCommissionInvoice(st: StatementDoc) {
   const gst = st.totals.commissionGst > 0;
   const { pdf, W, M, y: y0 } = await start(gst ? 'TAX INVOICE' : 'INVOICE', st, [['Invoice number', st.invoiceNumber ?? 'Issued on approval'], ['Period', period(st)], ['Status', 'Paid by deduction from payout']]);
-  const byRate = new Map<number, { n: number; fee: number; gst: number }>();
-  for (const l of st.lines) { const r = byRate.get(l.rate) ?? { n: 0, fee: 0, gst: 0 }; r.n++; r.fee += l.commission; r.gst += l.commissionGst; byRate.set(l.rate, r); }
+  const byRate = new Map<string, { rate: number; incl: boolean; n: number; fee: number; gst: number }>();
+  for (const l of st.lines) {
+    const k = `${l.rate}|${l.gstIncluded === true}`;
+    const r = byRate.get(k) ?? { rate: l.rate, incl: l.gstIncluded === true, n: 0, fee: 0, gst: 0 };
+    r.n++; r.fee += l.commission; r.gst += l.commissionGst; byRate.set(k, r);
+  }
   let y = table(pdf, M, W, y0, ['Description', 'Lessons', 'Amount', 'GST', 'Total'],
-    [...byRate.entries()].map(([rate, r]) => [`Safe Learners service fee (${rate}% of lesson value), ${period(st)}`, String(r.n), aud(r.fee), aud(r.gst), aud(r.fee + r.gst)]),
+    [...byRate.values()].map(r => [`Safe Learners service fee (${r.rate}% of lesson value${r.incl ? ', including GST' : ''}), ${period(st)}`, String(r.n), aud(r.fee), aud(r.gst), aud(r.fee + r.gst)]),
     ['l', 'r', 'r', 'r', 'r'], [0.52, 0.1, 0.13, 0.12, 0.13]);
   y = sums(pdf, W, M, y, [['Subtotal', aud(st.totals.commission)], [gst ? 'GST (10%)' : 'Tax', aud(st.totals.commissionGst)], ['Total (AUD)', aud(st.totals.commission + st.totals.commissionGst), true], ['Amount due', '$0.00']]);
   pdf.setFont('helvetica', 'normal').setFontSize(8.5).setTextColor(110).text(['Nothing to pay: this fee was deducted from the lesson payments Safe Learners collected for you in this period.', 'Lesson-by-lesson details are in your activity statement.'], M, y + 30);

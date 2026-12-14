@@ -44,6 +44,8 @@ export interface PayoutLine {
   kind: 'completed' | 'late_fee';
   price: number;
   rate: number;
+  /** The rate includes GST (10% incl. GST) rather than GST added on top. */
+  gstIncluded?: boolean;
   commission: number;
   commissionGst: number;
   earnings: number;

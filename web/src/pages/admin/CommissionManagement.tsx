@@ -4,7 +4,7 @@ import { CalendarClock, History, Percent, Sparkles, Users as UsersIcon } from 'l
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
-import { CATEGORY_LABEL, COUNTED, activeVersion, nextScheduled, pct, resolveCommission, validRate, type CommissionCategory, rateLabel, GST_RATE } from '@shared/commission';
+import { CATEGORY_LABEL, COUNTED, activeVersion, nextScheduled, pct, resolveCommission, validRate, type CommissionCategory, rateLabel, GST_RATE, GST_MODE_LABEL, gstModeOf, splitCommission, type GstMode } from '@shared/commission';
 import { formatDocDate } from '@shared/documents';
 import { fullName } from '@shared/domain';
 import { Badge, Button, Card, CardHeader, EmptyState, Input, Modal, Select, Textarea, cx, formatMoney } from '@/components/ui';
@@ -45,12 +45,12 @@ export function CommissionManagement() {
   const [filter, setFilter] = useState<'all' | CommissionCategory>('all');
   const shown = rows.filter(r => filter === 'all' || r.r.category === filter);
 
-  const [form, setForm] = useState<{ defaultRate: string; introEnabled: boolean; introRate: string; introPlaces: string; gst: boolean; effectiveFrom: string; reason: string } | null>(null);
+  const [form, setForm] = useState<{ defaultRate: string; introEnabled: boolean; introRate: string; introPlaces: string; gst: GstMode; effectiveFrom: string; reason: string } | null>(null);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [cancelling, setCancelling] = useState<{ id: string } | null>(null);
   const [cancelReason, setCancelReason] = useState('');
-  const startEdit = () => setForm({ defaultRate: String(current.defaultRate), introEnabled: current.introEnabled, introRate: String(current.introRate), introPlaces: String(current.introPlaces), gst: current.gstOnCommission === true, effectiveFrom: today, reason: '' });
+  const startEdit = () => setForm({ defaultRate: String(current.defaultRate), introEnabled: current.introEnabled, introRate: String(current.introRate), introPlaces: String(current.introPlaces), gst: gstModeOf(current), effectiveFrom: today, reason: '' });
   const formError = form && (!validRate(Number(form.defaultRate)) ? 'Default commission must be 0–99.99%'
     : !validRate(Number(form.introRate)) ? 'Introductory commission must be 0–99.99%'
     : !(Number.isInteger(Number(form.introPlaces)) && Number(form.introPlaces) >= 0) ? 'Places must be a whole number'
@@ -61,7 +61,7 @@ export function CommissionManagement() {
     if (!form) return;
     setBusy(true);
     try {
-      const r = await api.saveCommissionSettings({ defaultRate: Number(form.defaultRate), introEnabled: form.introEnabled, introRate: Number(form.introRate), introPlaces: Number(form.introPlaces), gstOnCommission: form.gst, effectiveFrom: form.effectiveFrom, reason: form.reason.trim() });
+      const r = await api.saveCommissionSettings({ defaultRate: Number(form.defaultRate), introEnabled: form.introEnabled, introRate: Number(form.introRate), introPlaces: Number(form.introPlaces), gstOnCommission: form.gst !== 'none', gstIncluded: form.gst === 'included', effectiveFrom: form.effectiveFrom, reason: form.reason.trim() });
       toast.success(`Saved. ${form.effectiveFrom === today ? 'In force now' : `Takes effect ${formatDocDate(form.effectiveFrom)}`}${r.allocation?.allocated.length ? ` · ${r.allocation.allocated.length} introductory place(s) given` : ''}`);
       setConfirm(false); setForm(null);
     } catch (err) { toast.error(errorMessage(err)); } finally { setBusy(false); }
@@ -77,13 +77,18 @@ export function CommissionManagement() {
           <div className="overflow-x-auto"><table className="w-full text-sm">
             <thead><tr className="text-left text-xs uppercase text-ink-400"><th className="px-5 py-2">Instructor category</th><th className="px-5 py-2 text-right">Commission</th></tr></thead>
             <tbody className="divide-y divide-ink-100 dark:divide-ink-800">
-              <tr><td className="px-5 py-2">First {current.introPlaces} instructors (introductory) {current.introEnabled ? <Badge tone="green">Offer on</Badge> : <Badge>Offer off</Badge>}</td><td className="px-5 py-2 text-right font-semibold">{rateLabel(current.introRate, current.gstOnCommission)}</td></tr>
-              <tr><td className="px-5 py-2">All other instructors (default)</td><td className="px-5 py-2 text-right font-semibold">{rateLabel(current.defaultRate, current.gstOnCommission)}</td></tr>
+              <tr><td className="px-5 py-2">First {current.introPlaces} instructors (introductory) {current.introEnabled ? <Badge tone="green">Offer on</Badge> : <Badge>Offer off</Badge>}</td><td className="px-5 py-2 text-right font-semibold">{rateLabel(current.introRate, current.gstOnCommission, current.gstIncluded)}</td></tr>
+              <tr><td className="px-5 py-2">All other instructors (default)</td><td className="px-5 py-2 text-right font-semibold">{rateLabel(current.defaultRate, current.gstOnCommission, current.gstIncluded)}</td></tr>
               <tr><td className="px-5 py-2">Individually negotiated (custom)</td><td className="px-5 py-2 text-right font-semibold">{rows.filter(r => r.r.category === 'custom').length} instructor(s) · own rate</td></tr>
             </tbody>
           </table></div>
-          {current.gstOnCommission && <p className="px-5 pb-1 text-xs text-ink-500">GST ({GST_RATE}%) is charged on the commission and taken from the instructor’s share. Example: on a $75 lesson at 10%, commission $7.50 + GST $0.75; the instructor receives $66.75.</p>}
-          {current.id === 'initial' && <p className="px-5 pb-4 text-xs text-ink-500">Launch structure agreed by SafeLearners (3 December 2026): 10% + GST for every instructor. Change it here at any time.</p>}
+          {current.gstOnCommission && (() => {
+            const ex = splitCommission(75, current.defaultRate, true, current.gstIncluded === true);
+            return <p className="px-5 pb-1 text-xs text-ink-500">{current.gstIncluded
+              ? `The rate includes GST (${GST_RATE}%). Example: on a $75 lesson at ${pct(current.defaultRate)}, the service fee is ${formatMoney(ex.commission + ex.commissionGst)} in total (${formatMoney(ex.commission)} + GST ${formatMoney(ex.commissionGst)}); the instructor receives ${formatMoney(ex.earnings)}.`
+              : `GST (${GST_RATE}%) is added on top of the commission and taken from the instructor’s share. Example: on a $75 lesson at ${pct(current.defaultRate)}, commission ${formatMoney(ex.commission)} + GST ${formatMoney(ex.commissionGst)}; the instructor receives ${formatMoney(ex.earnings)}.`}</p>;
+          })()}
+          {current.id === 'initial' && <p className="px-5 pb-4 text-xs text-ink-500">Launch structure agreed by SafeLearners (14 December 2026): 10% including GST for every instructor. Change it here at any time.</p>}
         </Card>
         <Card>
           <CardHeader title={<span className="flex items-center gap-2"><Sparkles className="size-5" />Introductory places</span>} subtitle="Given in order of approval date. Test, disabled, deleted and duplicate accounts are not counted." />
@@ -107,7 +112,7 @@ export function CommissionManagement() {
             <Input label="Introductory commission (%)" type="number" step="0.01" min={0} max={99.99} value={form.introRate} onChange={e => setForm({ ...form, introRate: e.target.value })} />
             <Input label="Introductory places" type="number" min={0} value={form.introPlaces} onChange={e => setForm({ ...form, introPlaces: e.target.value })} />
             <Select label="Introductory offer" value={form.introEnabled ? 'on' : 'off'} onChange={e => setForm({ ...form, introEnabled: e.target.value === 'on' })}><option value="on">On (give places)</option><option value="off">Off (no new places)</option></Select>
-            <Select label="GST on commission" value={form.gst ? 'yes' : 'no'} onChange={e => setForm({ ...form, gst: e.target.value === 'yes' })}><option value="yes">Add GST ({GST_RATE}%) to the commission</option><option value="no">No GST</option></Select>
+            <Select label="GST on commission" value={form.gst} onChange={e => setForm({ ...form, gst: e.target.value as GstMode })}>{(['included', 'added', 'none'] as GstMode[]).map(m => <option key={m} value={m}>{GST_MODE_LABEL[m]}</option>)}</Select>
             <Input label="Effective from" type="date" min={today} value={form.effectiveFrom} onChange={e => setForm({ ...form, effectiveFrom: e.target.value })} />
             <Textarea label="Reason (recorded)" rows={1} value={form.reason} onChange={e => setForm({ ...form, reason: e.target.value })} />
           </div>
@@ -148,7 +153,7 @@ export function CommissionManagement() {
                     <td className="px-4 py-2 font-semibold"><Link className="underline" to={`/admin/users/${u.id}`}>{fullName(u)}</Link>{u.testAccount && <Badge tone="blue" className="ml-2">Test</Badge>}</td>
                     <td className="px-4 py-2">{onboarded ? formatDocDate(onboarded) : u.verificationStatus === 'verified' ? <span className="text-ink-500">Approved (date not recorded)</span> : <span className="text-ink-400">Not approved</span>}</td>
                     <td className="px-4 py-2"><CategoryBadge c={r.category} /></td>
-                    <td className="px-4 py-2 text-right font-semibold">{rateLabel(r.rate, r.gst)}</td>
+                    <td className="px-4 py-2 text-right font-semibold">{rateLabel(r.rate, r.gst, r.gstIncluded)}</td>
                     <td className="px-4 py-2 text-right">{formatMoney(earnings)}</td>
                     <td className="px-4 py-2 text-right">{formatMoney(commission)}</td>
                     <td className="px-4 py-2">{r.category === 'custom' ? `Yes (${pct(r.rate)})` : 'No'}{nextCustom && <span className="block text-xs text-ink-500">{nextCustom.rate === null ? 'Removed' : pct(nextCustom.rate)} from {formatDocDate(nextCustom.effectiveFrom)}</span>}</td>
@@ -180,7 +185,7 @@ export function CommissionManagement() {
         footer={<><Button variant="ghost" onClick={() => setConfirm(false)}>Back</Button><Button loading={busy} onClick={save}>Save</Button></>}>
         {form && <div className="space-y-2 text-sm">
           <p>From <strong>{formatDocDate(form.effectiveFrom)}</strong>{form.effectiveFrom === today ? ' (today)' : ''}, lessons confirmed on or after that date use:</p>
-          <ul className="list-inside list-disc"><li>Default: <strong>{rateLabel(Number(form.defaultRate), form.gst)}</strong> (was {rateLabel(current.defaultRate, current.gstOnCommission)})</li><li>Introductory: <strong>{pct(Number(form.introRate))}</strong> for the first {form.introPlaces} instructors, offer {form.introEnabled ? 'on' : 'off'}</li><li>Custom rates are not changed.</li></ul>
+          <ul className="list-inside list-disc"><li>Default: <strong>{rateLabel(Number(form.defaultRate), form.gst !== 'none', form.gst === 'included')}</strong> (was {rateLabel(current.defaultRate, current.gstOnCommission, current.gstIncluded)})</li><li>Introductory: <strong>{pct(Number(form.introRate))}</strong> for the first {form.introPlaces} instructors, offer {form.introEnabled ? 'on' : 'off'}</li><li>Custom rates are not changed.</li></ul>
           <p className="text-ink-500">Lessons already booked keep the rate they were confirmed at. Instructors who already hold an introductory place keep it.</p>
         </div>}
       </Modal>

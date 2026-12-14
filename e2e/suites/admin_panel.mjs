@@ -1,4 +1,5 @@
-// Admin panel refinement: Document Verification / OCR are Cybria-only, the new dashboard is accurate and
+// Admin panel refinement: OCR is Cybria-only (Document Verification was too until 14 Dec 2026, when
+// SafeLearners chose manual document checks by their admins), the new dashboard is accurate and
 // permission-aware, dashboard layouts are per admin, and roles were updated safely.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { SUPER_EMAIL, AUTH, FS, OWNER, P, at, call, checker, dayAhead, getDoc, list, seed, setDoc, signIn } from '../lib.mjs';
@@ -45,7 +46,8 @@ r0: {
   const r = await call('ensureAdminRoles', sup.token, {});
   check('Roles', 'Role update runs for the Super Admin', !r?.error, r?.error);
   const cma = await getDoc('adminRoles/client_main_admin');
-  check('Roles', 'Saved roles lose Document Verification and OCR; other access kept as it was', !cma.perms.documents && !cma.perms.ocr && cma.perms.learners === 'vcedarx' && cma.perms.commission === 'v', JSON.stringify(cma.perms));
+  // OCR stays Cybria only; Document Verification came back on 14 Dec 2026 as manual checks (view, edit, approve, reject).
+  check('Roles', 'Saved roles lose OCR; Document Verification kept (manual checks since 14 Dec); other access kept as it was', [...'vear'].every(l => cma.perms.documents?.includes(l)) && !cma.perms.ocr && cma.perms.learners === 'vcedarx' && cma.perms.commission === 'v', JSON.stringify(cma.perms));
   const off = await getDoc('adminRoles/document_officer');
   check('Roles', 'Document Verification Officer role retired (kept for history, not deleted)', off?.retired === true);
   const audit = await list('adminAudit');
@@ -54,33 +56,39 @@ r0: {
   check('Roles', 'Retired role can’t be given to a new admin', !!bad.error, bad.error);
 }
 
-// ---------- 2. Client admins (Client Main Admin) can't reach Document Verification / OCR ----------
+// ---------- 2. Client admins (Client Main Admin): manual document checks yes, OCR / Control Centre no ----------
 const mk = async (email, roleId) => { const r = await call('createClientAdmin', sup.token, { email, firstName: email.split('.')[0], surname: 'Admin', roleId }); await setPassword(r.uid); return { ...(await fresh(email)), uid: r.uid }; };
 const main = await mk('main.admin@test.local', 'client_main_admin');
-// Even if an older record still holds document permissions, they must not work.
-await setDoc(`adminAccounts/${main.uid}`, { perms: { ...(await getDoc(`adminAccounts/${main.uid}`)).perms, documents: 'vcedarxs', ocr: 'vcedarxs' } }, ['perms']);
+// Even if an older record still holds OCR permissions, they must not work.
+await setDoc(`adminAccounts/${main.uid}`, { perms: { ...(await getDoc(`adminAccounts/${main.uid}`)).perms, documents: 'vear', ocr: 'vcedarxs' } }, ['perms']);
 await sleep(5500);
 for (const [fn, data, label] of [
   ['decideDocument', { docId: `${bik.uid}__wwc`, version: 1, action: 'approve' }, 'decide a document'],
-  ['saveDocumentSettings', { features: { automation: false } }, 'change OCR / automation settings'],
-  ['documentUsage', {}, 'view OCR usage'],
   ['getDocumentFile', { docId: `${bik.uid}__wwc`, version: 1 }, 'open a document file'],
   ['reviewDocument', { uid: bik.uid, key: 'wwc', approve: true }, 'approve a renewed document'],
+]) {
+  const r = await call(fn, main.token, data);
+  // Allowed through the permission check (these seeded records have no file or version, hence "not found").
+  check('Separation', `Client admin with Document Verification may: ${label}`, !/Cybria Super Admin only|permission|Admins only/i.test(r.error ?? ''), r.error);
+}
+for (const [fn, data, label] of [
+  ['saveDocumentSettings', { features: { automation: false } }, 'change OCR / automation settings'],
+  ['documentUsage', {}, 'view OCR usage'],
   ['retryDocumentProcessing', { docId: `${bik.uid}__wwc`, version: 1 }, 'retry OCR'],
   ['superDashboard', { from: new Date(now - 864e5).toISOString(), to: new Date(now).toISOString() }, 'open the Cybria Control Centre dashboard'],
   ['createClientAdmin', { email: 'x@test.local', firstName: 'x', surname: 'y', roleId: 'learner_support' }, 'use Control Centre admin management'],
 ]) {
   const r = await call(fn, main.token, data);
-  check('Separation', `Client admin refused: ${label} (even with old document permissions stored)`, !!r.error && /Cybria Super Admin only|permission|Admins only|can’t open this document/i.test(r.error), r.error);
+  check('Separation', `Client admin refused: ${label} (even with old OCR permissions stored)`, !!r.error && /Cybria Super Admin only|permission|Admins only|can’t open this document/i.test(r.error), r.error);
 }
-check('Separation', 'Database refuses document records, OCR usage and Cybria-only alerts to client admins',
-  (await status(`instructorDocuments/${bik.uid}__wwc`, main)) === 403 && (await status('ocrUsage/2026-11', main)) === 403 && (await status('notifications/cyb1', main)) === 403);
+check('Separation', 'Database: document records readable with Document Verification; OCR usage and Cybria-only alerts refused',
+  (await status(`instructorDocuments/${bik.uid}__wwc`, main)) === 200 && (await status('ocrUsage/2026-11', main)) === 403 && (await status('notifications/cyb1', main)) === 403);
 check('Separation', 'Super Admin still reads document records and Cybria alerts', (await status(`instructorDocuments/${bik.uid}__wwc`, sup)) === 200 && (await status('notifications/cyb1', sup)) === 200);
 let r = await call('documentUsage', sup.token, {});
 check('Separation', 'Document Verification and OCR still work for the Super Admin', !r.error, r.error);
 r = await call('setClientAdminAccess', sup.token, { uid: main.uid, perms: { learners: 'v', documents: 'vear', ocr: 'v' }, reason: 'Try to grant documents' });
 const stored = (await getDoc(`adminAccounts/${main.uid}`)).perms;
-check('Separation', 'Document Verification / OCR can’t be granted to a client admin (dropped when saved)', !stored.documents && !stored.ocr && stored.learners === 'v', JSON.stringify(stored));
+check('Separation', 'Document Verification can be granted to a client admin; OCR can’t (dropped when saved)', stored.documents === 'vear' && !stored.ocr && stored.learners === 'v', JSON.stringify(stored));
 r = await call('setClientAdminAccess', sup.token, { uid: main.uid, roleId: 'client_main_admin', reason: 'Back to role' });
 await sleep(5500);
 r = await call('reviewVerification', main.token, { uid: pend.localId, approve: false, reason: 'Please upload a clearer licence photo' });

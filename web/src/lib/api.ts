@@ -14,6 +14,12 @@ function callable<Req, Res>(name: string) {
 }
 
 /** A human-readable message for any error thrown by Firebase or a callable. */
+export interface SecurityOverview {
+  adminTwoStep: 'off' | 'required';
+  authenticator: { ok: boolean; detail: string };
+  admins: { uid: string; email: string | null; name: string; kind: 'super' | 'client'; status: string; enrolled: boolean; factors: { name: string | null; type: string; enrolledAt: string | null }[] }[];
+}
+
 export function errorMessage(err: unknown): string {
   if (err instanceof FirebaseError) {
     const known: Record<string, string> = {
@@ -26,6 +32,13 @@ export function errorMessage(err: unknown): string {
       'auth/network-request-failed': 'Network error. Check your connection and try again.',
       'permission-denied': 'You don’t have permission to do that.',
       'functions/internal': 'Something went wrong on our side. Please try again.',
+      'auth/invalid-verification-code': 'That code didn’t work. Enter the newest 6-digit code from your authenticator app (check the time on your phone is set automatically).',
+      'auth/missing-code': 'Enter the 6-digit code from your authenticator app.',
+      'auth/requires-recent-login': 'For your security, please sign out and sign in again, then set up two-step sign-in straight away.',
+      'auth/unverified-email': 'Please confirm your email address first (we’ve sent you an email).',
+      'auth/maximum-second-factor-count-exceeded': 'This account already has the maximum number of authenticators. Ask Cybria to reset it.',
+      'auth/multi-factor-info-not-found': 'Two-step sign-in isn’t set up for this account. Ask Cybria to reset it.',
+      'auth/operation-not-allowed': 'Authenticator-app sign-in isn’t switched on yet. Please contact Cybria.',
     };
     if (known[err.code]) return known[err.code];
     // Callable errors carry our own message.
@@ -183,13 +196,16 @@ export const api = {
   documentUsage: callable<Record<string, never>, { pages: number; estimatedUsd: number; queued: number; waiting: number; failed: number }>('documentUsage'),
 
   // Commission
-  saveCommissionSettings: callable<{ defaultRate: number; introEnabled: boolean; introRate: number; introPlaces: number; gstOnCommission?: boolean; effectiveFrom: string; reason: string }, { ok: true; allocation: { allocated: string[]; excluded: string[]; remaining: number } | null }>('saveCommissionSettings'),
+  saveCommissionSettings: callable<{ defaultRate: number; introEnabled: boolean; introRate: number; introPlaces: number; gstOnCommission?: boolean; gstIncluded?: boolean; effectiveFrom: string; reason: string }, { ok: true; allocation: { allocated: string[]; excluded: string[]; remaining: number } | null }>('saveCommissionSettings'),
   setInstructorCommission: callable<{ uid: string; rate: number | null; effectiveFrom: string; reason: string }, { ok: true; effective: { rate: number; category: string; effectiveFrom: string } }>('setInstructorCommission'),
   cancelScheduledCommission: callable<{ id: string; uid?: string; reason: string }, { ok: true }>('cancelScheduledCommission'),
   allocateIntroNow: callable<Record<string, never>, { allocated: string[]; excluded: string[]; remaining: number; places: number }>('allocateIntroNow'),
 
   // Cybria Super Admin
   recordAdminLogin: callable<Record<string, never>, { ok: boolean }>('recordAdminLogin'),
+  securityOverview: callable<Record<string, never>, SecurityOverview>('securityOverview'),
+  saveSecuritySettings: callable<{ adminTwoStep: 'off' | 'required'; reason: string }, { ok: true; changed: boolean; signedOut: number }>('saveSecuritySettings'),
+  resetAdminTwoStep: callable<{ uid: string; reason: string }, { ok: true }>('resetAdminTwoStep'),
   superDashboard: callable<{ from: string; to: string }, SuperDashboard>('superDashboard'),
   adminDashboard: callable<{ from: string; to: string }, AdminDashboard>('adminDashboard'),
   createClientAdmin: callable<{ email: string; firstName: string; surname: string; roleId: string }, { uid: string; setPasswordLink: string }>('createClientAdmin'),

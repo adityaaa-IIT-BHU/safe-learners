@@ -72,8 +72,8 @@ const NAV: Record<Role, NavItem[]> = {
     { to: '/instructor/settings', label: 'Settings', icon: Settings },
     { to: '/instructor/support', label: 'Help & support', icon: LifeBuoy },
   ],
-  // Client Admin Panel, A–Z by the label shown. Cybria Control Centre, Document Verification and OCR
-  // are not here: they live only in the Cybria Super Admin panel (/cybria).
+  // Client Admin Panel, A–Z by the label shown. Cybria Control Centre and OCR settings are not here:
+  // they live only in the Cybria Super Admin panel (/cybria). Document checks are under Instructor Approvals.
   admin: [
     { to: '/admin/bookings', label: 'Bookings', icon: CalendarDays },
     { to: '/admin', label: 'Dashboard', icon: LayoutDashboard, end: true },
@@ -102,7 +102,7 @@ export function Logo({ className, compact }: { className?: string; compact?: boo
 }
 
 export function AppShell({ role }: { role: Role }) {
-  const { profile, readOnly, viewAs, isAdmin } = useAuth();
+  const { profile, readOnly, viewAs, isAdmin, isSuper, can } = useAuth();
   const { allowed } = useSectionAccess();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const location = useLocation();
@@ -187,7 +187,7 @@ export function AppShell({ role }: { role: Role }) {
           <Logo compact className="lg:hidden" />
           <div className="ml-auto flex items-center gap-1.5">
             <ThemeToggle />
-            <NotificationBell userId={role === 'admin' ? 'admin' : profile?.id} />
+            <NotificationBell userId={role === 'admin' ? (!isSuper && can('documents') ? ['admin', 'documents'] : 'admin') : profile?.id} />
             <UserMenu />
           </div>
         </header>
@@ -220,7 +220,7 @@ function useClickOutside(onOutside: () => void) {
   return ref;
 }
 
-export function NotificationBell({ userId }: { userId?: string }) {
+export function NotificationBell({ userId }: { userId?: string | string[] }) {
   const { readOnly } = useAuth();
   const [open, setOpen] = useState(false);
   const { data: items } = useNotifications(userId);

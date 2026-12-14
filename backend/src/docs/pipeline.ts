@@ -135,7 +135,13 @@ export async function processJob(id: string, opts: { manual?: boolean; fresh?: b
   if (pre.status !== 'queued' && pre.status !== 'running') return 'skipped';
   // Pauses are checked before claiming, so a paused job is never touched (and never retried).
   if (!settings.automation) {
-    if (pre.waitingFor !== 'automation_paused') await wait(id, pre.docId, pre.version, 'processing_paused', 'automation_paused', 'Document automation is paused');
+    if (pre.waitingFor !== 'automation_paused') {
+      await wait(id, pre.docId, pre.version, 'processing_paused', 'automation_paused', 'Document automation is paused');
+      // Manual checking (SafeLearners, 14 Dec 2026): tell the administrators there is a document to check.
+      const parent = (await docRef(pre.docId).get()).data();
+      await notifyAdmins('Document to check', `${parent?.instructorName ?? 'An instructor'} uploaded a ${docTypeLabel(parent?.type ?? '').toLowerCase()}. Open it, compare it with the file and approve or reject it.`,
+        `/cybria/documents?tab=documents&doc=${pre.docId}&v=${pre.version}`);
+    }
     return 'waiting';
   }
   const job = await claim(id, !!opts.manual);

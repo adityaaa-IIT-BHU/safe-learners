@@ -56,7 +56,7 @@ export async function buildDraft(start: string, end: string, by: string): Promis
     const b = bookings.get(e.bookingId) ?? {};
     const line: PayoutLine = {
       bookingId: e.bookingId, ref: e.ref ?? null, lessonDay: e.lessonDay, learnerName: b.learnerName ?? null, lessonType: b.lessonType ?? null,
-      kind: e.status === 'late_fee' ? 'late_fee' : 'completed', price: money(Number(e.price ?? 0)), rate: Number(e.rate ?? 0),
+      kind: e.status === 'late_fee' ? 'late_fee' : 'completed', price: money(Number(e.price ?? 0)), rate: Number(e.rate ?? 0), gstIncluded: e.gstIncluded === true,
       commission: money(Number(e.commission ?? 0)), commissionGst: money(Number(e.commissionGst ?? 0)), earnings: money(Number(e.earnings ?? 0)),
     };
     const g = byInstructor.get(e.instructorId) ?? { name: String(e.instructorName ?? 'Instructor'), lines: [] as PayoutLine[], held: [] as HeldLine[] };

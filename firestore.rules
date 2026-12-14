@@ -11,16 +11,22 @@ service cloud.firestore {
     // configuration). Client admins: adminAccounts/{uid} with status and per-module permission letters
     // (v view, c create, e edit, d delete, a approve, r reject, x export, s settings), read live so a
     // change or suspension applies immediately.
-    function isSuper() { return signedIn() && request.auth.token.sa == true; }
+    // Two-step sign-in: an administrator whose sign-in token says it is required (mfa claim) only has
+    // admin access when the sign-in used the second step (an authenticator code).
+    function twoStepOk() {
+      return request.auth.token.get('mfa', false) != true
+        || request.auth.token.firebase.get('sign_in_second_factor', null) != null;
+    }
+    function isSuper() { return signedIn() && request.auth.token.sa == true && twoStepOk(); }
     function adminAcct() { return get(/databases/$(database)/documents/adminAccounts/$(request.auth.uid)).data; }
     function activeClientAdmin() {
-      return signedIn() && request.auth.token.admin == true
+      return signedIn() && request.auth.token.admin == true && twoStepOk()
         && exists(/databases/$(database)/documents/adminAccounts/$(request.auth.uid))
         && adminAcct().status == 'active';
     }
     function anyAdmin() { return isSuper() || activeClientAdmin(); }
-    // Document Verification and OCR are Cybria Super Admin only: never through a client permission.
-    function can(m, a) { return isSuper() || (!(m in ['documents', 'ocr']) && activeClientAdmin() && adminAcct().perms.get(m, '').matches('.*' + a + '.*')); }
+    // OCR and automation are Cybria Super Admin only: never through a client permission.
+    function can(m, a) { return isSuper() || (m != 'ocr' && activeClientAdmin() && adminAcct().perms.get(m, '').matches('.*' + a + '.*')); }
     // Admin access to a user's records follows their role (learner or instructor module).
     function canUser(uid, a) {
       let role = get(/databases/$(database)/documents/users/$(uid)).data.get('role', '');
@@ -150,9 +156,11 @@ service cloud.firestore {
     match /notifications/{id} {
       allow read: if signedIn() && (
         resource.data.userId == request.auth.uid || (resource.data.userId == 'admin' && anyAdmin()) || (resource.data.userId == 'cybria' && isSuper())
+        || (resource.data.userId == 'documents' && can('documents', 'v'))
       );
       allow update: if signedIn()
-        && (resource.data.userId == request.auth.uid || (resource.data.userId == 'admin' && anyAdmin()) || (resource.data.userId == 'cybria' && isSuper()))
+        && (resource.data.userId == request.auth.uid || (resource.data.userId == 'admin' && anyAdmin()) || (resource.data.userId == 'cybria' && isSuper())
+            || (resource.data.userId == 'documents' && can('documents', 'v')))
         && changedOnly(['read']);
       allow delete: if signedIn() && resource.data.userId == request.auth.uid;
     }

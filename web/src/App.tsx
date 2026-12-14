@@ -4,6 +4,7 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-route
 import { Toaster } from 'sonner';
 import type { Role } from '@shared/domain';
 import { AuthProvider, useAuth } from '@/auth/AuthProvider';
+import { TwoStepSetup } from '@/components/TwoStep';
 import { AppShell } from '@/components/AppShell';
 import { PageLoader } from '@/components/ui';
 import { homePath } from '@/lib/routes';
@@ -71,13 +72,16 @@ const RequireSuper = page(() => import('@/pages/cybria/CybriaShell'), 'RequireSu
 const CybriaDashboard = page(() => import('@/pages/cybria/Dashboard'), 'CybriaDashboard');
 const ClientAdmins = page(() => import('@/pages/cybria/ClientAdmins'), 'ClientAdmins');
 const Roles = page(() => import('@/pages/cybria/Roles'), 'Roles');
+const Security = page(() => import('@/pages/cybria/Security'), 'Security');
 const CommissionManagement = page(() => import('@/pages/admin/CommissionManagement'), 'CommissionManagement');
 
 function RequireRole({ role, children }: { role: Role; children: ReactNode }) {
-  const { user, profile, isAdmin, loading } = useAuth();
+  const { user, profile, isAdmin, loading, twoStep } = useAuth();
   const location = useLocation();
   if (loading) return <PageLoader />;
   if (!user) return <Navigate to={`/login?next=${encodeURIComponent(location.pathname + location.search)}`} replace />;
+  // Administrators who must use two-step sign-in set it up (or sign in again with the code) first.
+  if (role === 'admin' && isAdmin && twoStep.pending) return <TwoStepSetup />;
   if (role === 'admin') return isAdmin ? <>{children}</> : <Navigate to={profile && profile.role !== 'admin' ? homePath(profile.role) : '/'} replace />;
   if (!profile) return <PageLoader />;
   if (profile.role !== role) return <Navigate to={homePath(profile.role)} replace />;
@@ -168,6 +172,7 @@ export default function App() {
               <Route index element={<CybriaDashboard />} />
               <Route path="admins" element={<ClientAdmins />} />
               <Route path="roles" element={<Roles />} />
+              <Route path="security" element={<Security />} />
               <Route path="users" element={<AdminUsers />} />
               <Route path="bookings" element={<AdminBookings />} />
               <Route path="documents" element={<AdminVerifications cybria />} />

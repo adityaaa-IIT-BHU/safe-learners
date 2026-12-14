@@ -1,7 +1,9 @@
 // Access hierarchy: Cybria Super Admin (set only in server configuration) and client admins, whose
 // access is a role plus per-module permissions chosen by Cybria. Shared by the web app and Cloud
 // Functions. Permissions are stored in adminAccounts and read live by the database
-// rules and every server function. Document Verification and OCR are Cybria Super Admin only.
+// rules and every server function. OCR and automation are Cybria Super Admin only. Document Verification
+// (manual checks: view, correct details, approve or reject) can be given to client admins: SafeLearners
+// decided on 14 Dec 2026 to check documents by hand rather than buy OCR for now.
 
 export const ACTIONS = [
   { key: 'view', letter: 'v', label: 'View' },
@@ -26,7 +28,7 @@ export const MODULES = [
   { key: 'wallet', label: 'Wallet Management', help: 'Learner wallets, credits and adjustments' },
   { key: 'commission', label: 'Commission Management', help: 'Commission structure and instructor rates' },
   { key: 'invoices', label: 'Invoice Management', help: 'Lesson invoices and credit notes' },
-  { key: 'documents', label: 'Document Verification', help: 'Instructor documents and decisions (Cybria Super Admin only)', superOnly: true },
+  { key: 'documents', label: 'Document Verification', help: 'Instructor documents: open the files, correct details (such as the expiry date), approve or reject' },
   { key: 'ocr', label: 'OCR and Automation', help: 'Automation switches, test mode and processing (Cybria Super Admin only)', superOnly: true },
   { key: 'notifications', label: 'Notifications', help: 'Admin notifications' },
   { key: 'reports', label: 'Reports', help: 'Dashboards and reports' },
@@ -45,7 +47,7 @@ export const CLIENT_MODULES = MODULES.filter(m => !isSuperOnlyModule(m.key));
 
 /** Never grantable to a client admin, whatever their role. */
 export const SUPER_ONLY = [
-  'Super Admin Control Centre', 'Document verification', 'OCR and automation', 'Client admin accounts, roles and permissions', 'Security settings and sessions',
+  'Super Admin Control Centre', 'OCR and automation', 'Client admin accounts, roles and permissions', 'Security settings and sessions',
   'Integration connections and credentials (including connecting or disconnecting Xero)', 'System monitoring', 'Backup and recovery',
 ];
 
@@ -79,25 +81,29 @@ export function isSubset(inner: Perms, outer: Perms): boolean {
 
 const ALL = 'vcedarxs';
 const WORK = 'vcearx';
+/** Manual document checks: view, edit (correct details, notes), approve and reject. */
+const DOCS = 'vear';
 const fill = (letters: string, modules: ModuleKey[]): Perms => Object.fromEntries(modules.map(m => [m, letters]));
 
 export interface RoleTemplate { id: string; name: string; description: string; perms: Perms }
 
 /** Starting roles. Cybria can edit them and create others; they are examples, not fixed rules. */
 export const BUILT_IN_ROLES: RoleTemplate[] = [
-  { id: 'client_main_admin', name: 'Client Main Admin', description: 'Runs day-to-day operations. No commission, settings or tools unless Cybria adds them.',
-    perms: { ...fill(WORK + 'd', ['learners', 'instructors', 'bookings', 'scheduling']), ...fill(WORK, ['finance', 'wallet', 'invoices', 'reviews']), reports: 'vx', notifications: 'v', xero: 'v' } },
+  { id: 'client_main_admin', name: 'Client Main Admin', description: 'Runs day-to-day operations, including manual document checks. No commission, settings or tools unless Cybria adds them.',
+    perms: { ...fill(WORK + 'd', ['learners', 'instructors', 'bookings', 'scheduling']), ...fill(WORK, ['finance', 'wallet', 'invoices', 'reviews']), documents: DOCS, reports: 'vx', notifications: 'v', xero: 'v' } },
   { id: 'operations_manager', name: 'Operations Manager', description: 'Learners, instructors, bookings and scheduling.',
     perms: { ...fill(WORK, ['learners', 'instructors', 'bookings', 'scheduling']), reports: 'vx' } },
   { id: 'finance_manager', name: 'Finance Manager', description: 'Finance, wallets, invoices and refunds.',
     perms: { ...fill(WORK, ['finance', 'wallet', 'invoices']), learners: 'v', reports: 'vx', xero: 'v' } },
-  { id: 'instructor_manager', name: 'Instructor Manager', description: 'Instructor accounts, approvals and calendars.',
-    perms: { instructors: WORK, scheduling: 've', bookings: 'v', reports: 'v' } },
+  { id: 'instructor_manager', name: 'Instructor Manager', description: 'Instructor accounts, document checks, approvals and calendars.',
+    perms: { instructors: WORK, documents: DOCS, scheduling: 've', bookings: 'v', reports: 'v' } },
   { id: 'learner_support', name: 'Learner Support', description: 'Help learners with accounts, bookings and wallets (view only for money).',
     perms: { learners: 've', bookings: 've', wallet: 'v', invoices: 'v' } },
   { id: 'read_only_auditor', name: 'Read-Only Auditor', description: 'Can see and export everything a client admin can, but change nothing.',
     perms: fill('vx', CLIENT_MODULES.map(m => m.key).filter(m => m !== 'settings' && m !== 'tools')) },
 ];
+/** Built-in roles that gained Document Verification on 14 Dec 2026 (added once to saved copies). */
+export const DOCUMENT_ROLES: Record<string, string> = { client_main_admin: DOCS, instructor_manager: DOCS };
 /** Built-in roles retired by later changes (kept in history; can no longer be assigned). */
 export const RETIRED_ROLES = ['document_officer'];
 

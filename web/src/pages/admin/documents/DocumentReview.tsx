@@ -16,6 +16,7 @@ import {
   type DecisionAction,
 } from '@shared/documents';
 import { Badge, Button, Input, Modal, Select, Textarea, cx } from '@/components/ui';
+import { useAuth } from '@/auth/AuthProvider';
 import { api, errorMessage } from '@/lib/api';
 import { DocStatusBadge, DocumentViewer, FileButton, currentValue, recordStatus, useDocumentAudit, useDocumentNotifications, useReview, useVersions, type DocRecord, type VersionRecord } from '@/lib/documents';
 
@@ -80,6 +81,7 @@ function Section({ title, icon, children, tone }: { title: string; icon?: React.
 }
 
 function VersionReview({ record, v, review, versions }: { record: DocRecord; v: VersionRecord; review: Record<string, any>; versions: VersionRecord[] }) {
+  const { isSuper } = useAuth();
   const [viewer, setViewer] = useState<{ index: number; url?: string } | null>(null);
   const [acting, setActing] = useState<DecisionAction | null>(null);
   const [reason, setReason] = useState('');
@@ -161,12 +163,13 @@ function VersionReview({ record, v, review, versions }: { record: DocRecord; v: 
             {v.processing?.lastError && <p className="text-xs text-red-600">Last error: {v.processing.lastError} (attempt {v.processing.attempts ?? 1})</p>}
             {v.reviewReasons?.length ? <ul className="mt-2 list-inside list-disc text-xs text-amber-800 dark:text-amber-300">{v.reviewReasons.map(r => <li key={r}>{r}</li>)}</ul> : null}
           </div>
-          <div className="mt-3 flex flex-wrap gap-2">
+          {/* Re-running the automatic processing is an OCR setting (Cybria Super Admin only). */}
+          {isSuper && <div className="mt-3 flex flex-wrap gap-2">
             <Button size="sm" variant="secondary" icon={<RefreshCw className="size-4" />} loading={busy === 'retry'} disabled={v.status === 'moved'}
               onClick={async () => { setBusy('retry'); try { const r = await api.retryDocumentProcessing({ docId: record.id, version: v.n }); toast.message(r.message); } catch (err) { toast.error(errorMessage(err)); } finally { setBusy(null); } }}>
               {v.status === 'processing_failed' ? 'Retry processing' : 'Re-run processing'}
             </Button>
-          </div>
+          </div>}
         </Section>
       </div>
 

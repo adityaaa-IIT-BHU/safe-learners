@@ -116,7 +116,7 @@ function TierCard({ icon, title, subtitle, lessonValue, onLesson, testValue, onT
   offered: ReturnType<typeof calendarOf>['lessonTypes'];
 }) {
   const { uid } = useAuth();
-  const { rate, gst } = useInstructorCommission(uid);
+  const { rate, gst, gstIncluded } = useInstructorCommission(uid);
   return (
     <Card>
       <CardHeader title={<span className="flex items-center gap-2">{icon}{title}</span>} subtitle={subtitle} />
@@ -132,7 +132,7 @@ function TierCard({ icon, title, subtitle, lessonValue, onLesson, testValue, onT
               <span>{LESSON_TYPES[t].label}</span>
               <span className="text-right">
                 <span className="font-bold">{formatMoney(price)}</span>
-                <span className="block text-xs text-ink-500">you earn {formatMoney(splitCommission(price, rate, gst).earnings)}</span>
+                <span className="block text-xs text-ink-500">you earn {formatMoney(splitCommission(price, rate, gst, gstIncluded).earnings)}</span>
               </span>
             </li>
           );

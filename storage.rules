@@ -5,7 +5,8 @@ service firebase.storage {
     function isOwner(uid) { return request.auth != null && request.auth.uid == uid; }
     // Instructor documents are Cybria Super Admin only.
     function isAdmin() {
-      return request.auth != null && request.auth.token.sa == true;
+      return request.auth != null && request.auth.token.sa == true
+        && (request.auth.token.get('mfa', false) != true || request.auth.token.firebase.get('sign_in_second_factor', null) != null);
     }
     function isImage() { return request.resource.contentType.matches('image/.*'); }
     function isDocument() { return isImage() || request.resource.contentType == 'application/pdf'; }

@@ -32,7 +32,7 @@ export function useDocumentJobs() {
 }
 
 /** Always-visible state of the automation, so nobody wonders why something didn't run. */
-export function AutomationStrip() {
+export function AutomationStrip({ settingsLink = true }: { settingsLink?: boolean }) {
   const s = useDocumentSettings();
   const { data: jobs } = useDocumentJobs();
   const { data: docs } = useAllDocuments();
@@ -45,10 +45,10 @@ export function AutomationStrip() {
     <div className="mb-4 space-y-2">
       {!s.automation && (
         <div className="flex items-center gap-3 rounded-2xl bg-amber-50 p-3 text-sm font-semibold text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
-          <Pause className="size-5" />Document Automation Paused – Manual Verification Available
+          <Pause className="size-5" />{settingsLink ? 'Document Automation Paused – Manual Verification Available' : 'Documents are checked manually: open each one, compare it with the file, enter the expiry date if missing, then approve or reject.'}
         </div>
       )}
-      <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-ink-200 p-3 text-xs dark:border-ink-700">
+      {!settingsLink ? null : <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-ink-200 p-3 text-xs dark:border-ink-700">
         <Badge tone={isActive(s, 'ocr') ? 'green' : 'slate'}>{isActive(s, 'ocr') ? <Play className="size-3" /> : <Pause className="size-3" />}OCR {isActive(s, 'ocr') ? 'enabled' : 'paused'}</Badge>
         <Badge tone={s.automation ? 'green' : 'amber'}>Automation {s.automation ? 'enabled' : 'paused'} · {active}/{masterCount} functions active</Badge>
         <Badge tone={s.features.expiryMonitoring ? 'green' : 'amber'}>Expiry monitoring {s.features.expiryMonitoring ? 'on' : 'paused'}</Badge>
@@ -57,7 +57,7 @@ export function AutomationStrip() {
         <span className="flex-1" />
         <span>{waiting} awaiting processing</span><span>·</span><span>{manual} need manual verification</span><span>·</span><span className={cx(failed && 'font-bold text-red-600')}>{failed} failed</span>
         <Link to="/cybria/ocr" className="font-semibold underline">Settings</Link>
-      </div>
+      </div>}
     </div>
   );
 }
@@ -153,7 +153,7 @@ export function DocumentsTab() {
   );
 }
 
-export function ComplianceTab({ users }: { users: UserProfile[] }) {
+export function ComplianceTab({ users, base = '/cybria/documents' }: { users: UserProfile[]; base?: string }) {
   const { data: docs } = useAllDocuments();
   const settings = useDocumentSettings();
   const { data: reminders } = useDocumentNotifications();
@@ -224,7 +224,7 @@ export function ComplianceTab({ users }: { users: UserProfile[] }) {
               <tbody className="divide-y divide-ink-100 dark:divide-ink-800">
                 {shown.map(({ u, mine, c, stored, known }) => (
                   <tr key={u.id}>
-                    <td className="px-4 py-3 font-semibold"><Link to={`/cybria/documents?tab=documents&instructor=${encodeURIComponent(fullName(u))}`} className="underline">{fullName(u)}</Link></td>
+                    <td className="px-4 py-3 font-semibold"><Link to={`${base}?tab=documents&instructor=${encodeURIComponent(fullName(u))}`} className="underline">{fullName(u)}</Link></td>
                     <td className="px-4 py-3">{!known ? <Badge>Earlier records</Badge> : c.eligible ? <Badge tone="green">Meets rules</Badge> : <Badge tone="red">Action needed</Badge>}
                       {!known ? <span className="block text-xs text-ink-400">Not imported yet</span> : !stored && <span className="block text-xs text-ink-400">{settings.features.eligibilityUpdates ? 'Not yet calculated' : 'Not enforced (updates paused)'}</span>}</td>
                     {mandatory.map(t => {

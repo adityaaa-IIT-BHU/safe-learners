@@ -1,15 +1,16 @@
 // Cybria Super Admin Control Centre: dedicated sign-in, guard and shell. Only Cybria Super Admins can
 // open it; everyone else (client admins included) sees "page not found", and every action is checked
 // again on the server.
-import { signInWithEmailAndPassword } from 'firebase/auth';
+import { signInWithEmailAndPassword, type MultiFactorResolver } from 'firebase/auth';
 import {
-  ArrowLeftRight, BadgeCheck, CalendarDays, ChevronsLeft, ChevronsRight, CircleDollarSign, Gauge, KeyRound, Landmark, LogOut, Percent,
+  ArrowLeftRight, BadgeCheck, CalendarDays, ChevronsLeft, ChevronsRight, CircleDollarSign, Gauge, KeyRound, Landmark, Lock, LogOut, Percent,
   ScanText, ShieldCheck, UserCog, Users, type LucideIcon,
 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/auth/AuthProvider';
 import { NotificationBell } from '@/components/AppShell';
+import { SecondStepForm, TwoStepSetup, secondStepNeeded } from '@/components/TwoStep';
 import { Button, Input, PageLoader, cx } from '@/components/ui';
 import { api, errorMessage } from '@/lib/api';
 import { auth } from '@/lib/firebase';
@@ -20,6 +21,7 @@ export const CYBRIA_NAV: { group: string; items: { to: string; label: string; ic
   { group: 'Access', items: [
     { to: '/cybria/admins', label: 'Client Admin Management', icon: UserCog },
     { to: '/cybria/roles', label: 'Roles & Permissions', icon: KeyRound },
+    { to: '/cybria/security', label: 'Two-Step Sign-in', icon: Lock },
   ] },
   { group: 'Operations', items: [
     { to: '/cybria/users', label: 'User Management', icon: Users },
@@ -36,11 +38,12 @@ export const CYBRIA_NAV: { group: string; items: { to: string; label: string; ic
 
 /** Opens the Control Centre only for Cybria Super Admins. */
 export function RequireSuper({ children }: { children: ReactNode }) {
-  const { user, isSuper, loading } = useAuth();
+  const { user, isSuper, loading, twoStep } = useAuth();
   const location = useLocation();
   if (loading) return <PageLoader />;
   if (!user) return <Navigate to={`/cybria/login?next=${encodeURIComponent(location.pathname)}`} replace />;
   if (!isSuper) return <NotFound />;
+  if (twoStep.pending) return <TwoStepSetup />;
   return <>{children}</>;
 }
 
@@ -99,9 +102,26 @@ export function CybriaLogin() {
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [resolver, setResolver] = useState<MultiFactorResolver | null>(null);
   const navigate = useNavigate();
   const next = new URLSearchParams(useLocation().search).get('next') ?? '/cybria';
-  if (!loading && user && isSuper) return <Navigate to={next.startsWith('/cybria') ? next : '/cybria'} replace />;
+  const target = next.startsWith('/cybria') ? next : '/cybria';
+  if (!loading && user && isSuper) return <Navigate to={target} replace />;
+  if (resolver) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center bg-[#1d1433] p-4">
+        <div className="w-full max-w-sm space-y-4 rounded-2xl bg-white p-6 shadow-2xl dark:bg-ink-900">
+          <div className="flex items-center gap-3"><ShieldCheck className="size-9 text-[#6f42c1]" /><div><p className="font-extrabold">Cybria Super Admin</p><p className="text-xs text-ink-500">Two-step sign-in</p></div></div>
+          <SecondStepForm resolver={resolver} onCancel={() => setResolver(null)} onDone={async () => {
+            await api.onboardUser({}).catch(() => undefined);
+            const t = await auth.currentUser?.getIdTokenResult(true);
+            if (t?.claims.sa !== true) { await signOut(); setResolver(null); setError('This sign-in is for Cybria Super Admins only.'); return; }
+            navigate(target, { replace: true });
+          }} />
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="flex min-h-dvh items-center justify-center bg-[#1d1433] p-4">
       <form className="w-full max-w-sm space-y-4 rounded-2xl bg-white p-6 shadow-2xl dark:bg-ink-900" onSubmit={async e => {
@@ -113,8 +133,11 @@ export function CybriaLogin() {
           await api.onboardUser({}).catch(() => undefined);
           const t = await cred.user.getIdTokenResult(true);
           if (t.claims.sa !== true) { await signOut(); setError('This sign-in is for Cybria Super Admins only.'); return; }
-          navigate(next.startsWith('/cybria') ? next : '/cybria', { replace: true });
-        } catch (err) { setError(errorMessage(err)); } finally { setBusy(false); }
+          navigate(target, { replace: true });
+        } catch (err) {
+          const r = secondStepNeeded(err);
+          if (r) setResolver(r); else setError(errorMessage(err));
+        } finally { setBusy(false); }
       }}>
         <div className="flex items-center gap-3"><ShieldCheck className="size-9 text-[#6f42c1]" /><div><p className="font-extrabold">Cybria Super Admin</p><p className="text-xs text-ink-500">SafeLearners Control Centre</p></div></div>
         {user && !isSuper && !loading && <p className="rounded-lg bg-amber-50 p-2 text-xs text-amber-900">You’re signed in with an account that isn’t a Cybria Super Admin. <button type="button" className="underline" onClick={() => signOut()}>Sign out</button></p>}

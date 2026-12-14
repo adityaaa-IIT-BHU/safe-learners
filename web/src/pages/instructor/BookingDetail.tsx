@@ -91,7 +91,7 @@ export function InstructorBookingDetail() {
               <CardHeader title="Payment" />
               <div className="grid gap-4 p-5 sm:grid-cols-3">
                 <div><p className="text-xs font-semibold uppercase text-ink-400">Lesson price</p><p className="text-2xl font-extrabold">{formatMoney(booking.price)}</p></div>
-                <div><p className="text-xs font-semibold uppercase text-ink-400">Your earnings</p><p className="text-2xl font-extrabold">{formatMoney(net)}</p><p className="text-xs text-ink-500">after {share ? `${share.rate}%${share.gst ? ' + GST' : ''} service fee (${formatMoney(share.commission + (share.commissionGst ?? 0))})` : 'service fee'}{share && !share.fixed ? ' · estimate' : ''}</p></div>
+                <div><p className="text-xs font-semibold uppercase text-ink-400">Your earnings</p><p className="text-2xl font-extrabold">{formatMoney(net)}</p><p className="text-xs text-ink-500">after {share ? `${share.rate}%${share.gst ? (share.gstIncluded ? ' incl. GST' : ' + GST') : ''} service fee (${formatMoney(share.commission + (share.commissionGst ?? 0))})` : 'service fee'}{share && !share.fixed ? ' · estimate' : ''}</p></div>
                 <div className="sm:text-right"><PaymentBadge booking={booking} /></div>
               </div>
             </Card>

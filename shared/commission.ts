@@ -21,8 +21,13 @@ export interface CommissionVersion {
   introPlaces: number;
   /** YYYY-MM-DD (Sydney) from which this version applies to newly confirmed lessons. */
   effectiveFrom: string;
-  /** GST (10%) is charged on top of the commission and taken from the instructor's share. */
+  /** GST (10%) applies to the commission and is taken from the instructor's share. */
   gstOnCommission?: boolean;
+  /**
+   * With GST: the rate already includes GST (10% incl. GST: the instructor keeps 90%), instead of GST
+   * being added on top (10% + GST: the instructor keeps 89%). SafeLearners chose "including" on 14 Dec 2026.
+   */
+  gstIncluded?: boolean;
   createdMs?: number;
   byName?: string;
   reason?: string;
@@ -52,19 +57,33 @@ export const CATEGORY_LABEL: Record<CommissionCategory, string> = { custom: 'Cus
 
 export interface ResolvedCommission {
   rate: Pct;
-  /** GST is added on top of the commission (from the version in force). */
+  /** GST applies to the commission (from the version in force). */
   gst: boolean;
+  /** With gst: the rate includes GST rather than GST being added on top. */
+  gstIncluded?: boolean;
   category: CommissionCategory;
   versionId: string;
   customId?: string;
 }
 
 /**
- * Before any admin sets a structure: 10% plus GST, as agreed by SafeLearners on 3 December 2026
- * (previously the app showed 15%). Admins can change it at any time from Commission Management.
+ * Before any admin sets a structure: 10% including GST, as SafeLearners asked on 14 December 2026
+ * (3 December: 10% plus GST; before that the app showed 15%). Admins can change it from Commission Management.
  */
 export const INITIAL_VERSION: CommissionVersion = {
-  id: 'initial', defaultRate: 10, introEnabled: false, introRate: 10, introPlaces: 10, effectiveFrom: '2000-01-01', gstOnCommission: true,
+  id: 'initial', defaultRate: 10, introEnabled: false, introRate: 10, introPlaces: 10, effectiveFrom: '2000-01-01', gstOnCommission: true, gstIncluded: true,
+};
+
+/** How GST applies to a version: added on top, included in the rate, or none. */
+export type GstMode = 'added' | 'included' | 'none';
+export const gstModeOf = (v: { gstOnCommission?: boolean; gstIncluded?: boolean } | { gst?: boolean; gstIncluded?: boolean }): GstMode => {
+  const on = 'gstOnCommission' in v ? v.gstOnCommission === true : (v as { gst?: boolean }).gst === true;
+  return on ? (v.gstIncluded === true ? 'included' : 'added') : 'none';
+};
+export const GST_MODE_LABEL: Record<GstMode, string> = {
+  included: 'Including GST (the rate already contains GST)',
+  added: 'Plus GST (GST is added on top of the rate)',
+  none: 'No GST',
 };
 /** GST charged on the commission when gstOnCommission is set (percent). */
 export const GST_RATE = 10;
@@ -93,10 +112,11 @@ export function resolveCommission(
   const v = activeVersion(input.versions, day);
   const c = inForce(input.custom, day);
   const gst = v.gstOnCommission === true;
-  if (c && c.rate !== null) return { rate: c.rate, gst, category: 'custom', versionId: v.id, customId: c.id };
+  const gstIncluded = gst && v.gstIncluded === true;
+  if (c && c.rate !== null) return { rate: c.rate, gst, gstIncluded, category: 'custom', versionId: v.id, customId: c.id };
   // Instructors who hold a place keep it; the switch stops new places being given.
-  if (input.intro?.status === 'allocated') return { rate: v.introRate, gst, category: 'introductory', versionId: v.id };
-  return { rate: v.defaultRate, gst, category: 'default', versionId: v.id };
+  if (input.intro?.status === 'allocated') return { rate: v.introRate, gst, gstIncluded, category: 'introductory', versionId: v.id };
+  return { rate: v.defaultRate, gst, gstIncluded, category: 'default', versionId: v.id };
 }
 
 /** The first date on or after `day` where the resolved rate or category changes, if any is scheduled. */
@@ -108,7 +128,7 @@ export function upcomingChange(
   const dates = [...new Set([...(input.versions ?? []), ...(input.custom ?? [])].map(x => x.effectiveFrom).filter(d => d > day))].sort();
   for (const d of dates) {
     const r = resolveCommission(input, d);
-    if (r.rate !== now.rate || r.category !== now.category || r.gst !== now.gst) return { ...r, effectiveFrom: d };
+    if (r.rate !== now.rate || r.category !== now.category || r.gst !== now.gst || !!r.gstIncluded !== !!now.gstIncluded) return { ...r, effectiveFrom: d };
   }
   return null;
 }
@@ -116,18 +136,25 @@ export function upcomingChange(
 const money = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 
 /**
- * Splits a lesson price into the platform's commission, GST on that commission (when charged) and the
- * instructor's earnings. Cents exact: commission + commissionGst + earnings always equals the price.
+ * Splits a lesson price into the platform's commission (excluding GST), GST on that commission (when
+ * charged) and the instructor's earnings. Cents exact: commission + commissionGst + earnings always
+ * equals the price. Plus GST: $75 at 10% → $7.50 + $0.75 GST, instructor $66.75. Including GST: $75 at
+ * 10% → $7.50 in total, of which GST is $0.68 (one eleventh) and the fee $6.82; instructor $67.50.
  */
-export function splitCommission(price: number, rate: Pct, gst = false): { commission: number; commissionGst: number; earnings: number } {
+export function splitCommission(price: number, rate: Pct, gst = false, included = false): { commission: number; commissionGst: number; earnings: number } {
   const p = money(price);
+  if (gst && included) {
+    const total = money((p * rate) / 100);
+    const commissionGst = money((total * GST_RATE) / (100 + GST_RATE));
+    return { commission: money(total - commissionGst), commissionGst, earnings: money(p - total) };
+  }
   const commission = money((p * rate) / 100);
   const commissionGst = gst ? money((commission * GST_RATE) / 100) : 0;
   return { commission, commissionGst, earnings: money(p - commission - commissionGst) };
 }
 
-/** "10%" or "10% + GST". */
-export const rateLabel = (rate: Pct, gst?: boolean) => `${pct(rate)}${gst ? ' + GST' : ''}`;
+/** "10%", "10% + GST" or "10% incl. GST". */
+export const rateLabel = (rate: Pct, gst?: boolean, included?: boolean) => `${pct(rate)}${gst ? (included ? ' incl. GST' : ' + GST') : ''}`;
 
 /** A valid percentage: 0 to 100 (below 100), at most two decimals. */
 export function validRate(v: unknown): v is Pct {

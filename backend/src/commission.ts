@@ -69,8 +69,8 @@ export async function refreshSummary(uid: string, versions?: CommissionVersion[]
   const now = resolveCommission({ versions: vs, ...p }, day);
   const next = upcomingChange({ versions: vs, ...p }, day);
   await summaryRef(uid).set({
-    rate: now.rate, gst: now.gst, category: now.category,
-    upcoming: next ? { rate: next.rate, gst: next.gst, category: next.category, effectiveFrom: next.effectiveFrom } : null,
+    rate: now.rate, gst: now.gst, gstIncluded: now.gstIncluded === true, category: now.category,
+    upcoming: next ? { rate: next.rate, gst: next.gst, gstIncluded: next.gstIncluded === true, category: next.category, effectiveFrom: next.effectiveFrom } : null,
     introPlace: p.intro?.status === 'allocated' ? p.intro.place ?? null : null,
     asOf: day, updatedAt: FieldValue.serverTimestamp(),
   });
@@ -187,10 +187,10 @@ function ledgerStatus(b: Booking): LedgerStatus | null {
 /** The rate a lesson gets when it is confirmed: inherited when rescheduled, otherwise today's rate. */
 export async function rateForBooking(b: Pick<Booking, 'id' | 'instructorId' | 'rescheduledFrom'>): Promise<ResolvedCommission & { inheritedFrom?: string; bookedDay: string }> {
   const existing = (await ledgerRef(b.id).get()).data();
-  if (existing) return { rate: existing.rate, gst: existing.gstOnCommission === true, category: existing.category, versionId: existing.versionId, customId: existing.customId, bookedDay: existing.bookedDay };
+  if (existing) return { rate: existing.rate, gst: existing.gstOnCommission === true, gstIncluded: existing.gstIncluded === true, category: existing.category, versionId: existing.versionId, customId: existing.customId, bookedDay: existing.bookedDay };
   if (b.rescheduledFrom) {
     const prev = (await ledgerRef(b.rescheduledFrom).get()).data();
-    if (prev) return { rate: prev.rate, gst: prev.gstOnCommission === true, category: prev.category, versionId: prev.versionId, customId: prev.customId, inheritedFrom: b.rescheduledFrom, bookedDay: prev.bookedDay };
+    if (prev) return { rate: prev.rate, gst: prev.gstOnCommission === true, gstIncluded: prev.gstIncluded === true, category: prev.category, versionId: prev.versionId, customId: prev.customId, inheritedFrom: b.rescheduledFrom, bookedDay: prev.bookedDay };
   }
   const day = today();
   return { ...(await resolveFor(b.instructorId!, day)), bookedDay: day };
@@ -206,13 +206,13 @@ export async function syncLedger(bookingId: string): Promise<'created' | 'update
     if (!status || status === 'void') return 'skipped';
     const r = await rateForBooking(b);
     const price = Number(b.price ?? 0);
-    const { commission, commissionGst, earnings } = splitCommission(price, r.rate, r.gst);
+    const { commission, commissionGst, earnings } = splitCommission(price, r.rate, r.gst, r.gstIncluded === true);
     try {
       await ledgerRef(bookingId).create({
         bookingId, instructorId: b.instructorId, instructorName: b.instructorName ?? null, ref: b.ref ?? null,
         lessonDay: dayKey(b.startAt, b.timezone ?? DEFAULT_TIMEZONE), bookedDay: r.bookedDay,
         price, rate: r.rate, category: r.category, versionId: r.versionId, customId: r.customId ?? null, inheritedFrom: r.inheritedFrom ?? null,
-        gstOnCommission: r.gst, commission, commissionGst, earnings, status, createdAt: FieldValue.serverTimestamp(), createdMs: Date.now(),
+        gstOnCommission: r.gst, gstIncluded: r.gst && r.gstIncluded === true, commission, commissionGst, earnings, status, createdAt: FieldValue.serverTimestamp(), createdMs: Date.now(),
       });
     } catch {
       return 'unchanged'; // already created by a concurrent run: never twice
@@ -266,14 +266,14 @@ export const saveCommissionSettings = onCall({ ...opts, timeoutSeconds: 300 }, a
   const version: CommissionVersion = {
     id: randomUUID(), defaultRate: rateArg(d.defaultRate, 'Default commission'), introEnabled: d.introEnabled === true,
     introRate: rateArg(d.introRate, 'Introductory commission'), introPlaces: places, effectiveFrom: dateArg(d.effectiveFrom),
-    gstOnCommission: d.gstOnCommission === true,
+    gstOnCommission: d.gstOnCommission === true, gstIncluded: d.gstOnCommission === true && d.gstIncluded === true,
     createdMs: Date.now(), byName: actor.name, reason: reasonArg(d.reason),
   };
   const versions = await getVersions();
   const before = inForce(versions, version.effectiveFrom) ?? activeVersion(versions, today());
   await db.doc(SETTINGS).set({ versions: [...versions, { ...version, by: actor.uid }], updatedAt: FieldValue.serverTimestamp() }, { merge: true });
-  await logChange({ scope: 'global', kind: 'structure', before: { defaultRate: before.defaultRate, introEnabled: before.introEnabled, introRate: before.introRate, introPlaces: before.introPlaces, gstOnCommission: before.gstOnCommission === true },
-    after: { defaultRate: version.defaultRate, introEnabled: version.introEnabled, introRate: version.introRate, introPlaces: version.introPlaces, gstOnCommission: version.gstOnCommission }, effectiveFrom: version.effectiveFrom, versionId: version.id, by: actor.uid, byName: actor.name, reason: version.reason });
+  await logChange({ scope: 'global', kind: 'structure', before: { defaultRate: before.defaultRate, introEnabled: before.introEnabled, introRate: before.introRate, introPlaces: before.introPlaces, gstOnCommission: before.gstOnCommission === true, gstIncluded: before.gstIncluded === true },
+    after: { defaultRate: version.defaultRate, introEnabled: version.introEnabled, introRate: version.introRate, introPlaces: version.introPlaces, gstOnCommission: version.gstOnCommission, gstIncluded: version.gstIncluded }, effectiveFrom: version.effectiveFrom, versionId: version.id, by: actor.uid, byName: actor.name, reason: version.reason });
   const allocation = version.effectiveFrom <= today() ? await allocateIntroPlaces(actor) : null;
   await refreshAll();
   return { ok: true, versionId: version.id, allocation };

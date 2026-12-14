@@ -5,6 +5,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { VERIFICATION_STEPS, fullName, isExpired, legacyVerificationDocs, normaliseExpiry, type UserProfile, type VerificationDocument, type VerificationStepKey } from '@shared/domain';
 import { Avatar, Badge, Button, Card, CardHeader, EmptyState, Modal, PageHeader, Tabs, Textarea } from '@/components/ui';
+import { useAuth } from '@/auth/AuthProvider';
 import { api, errorMessage } from '@/lib/api';
 import { useDoc } from '@/lib/data';
 import { db } from '@/lib/firebase';
@@ -19,16 +20,19 @@ const DOC_TABS: Tab[] = ['documents', 'compliance', 'updates'];
 
 /**
  * Instructor verification. In the Cybria Super Admin panel (`cybria`) this is the full document
- * verification workspace: documents, OCR results, compliance and decisions. In the Client Admin Panel
- * it is Instructor Approvals only (approve or request changes); document checks stay with Cybria and
- * the server and database rules refuse them for client admins.
+ * verification workspace: documents, OCR results, compliance and decisions. In the Client Admin Panel,
+ * admins with Document Verification access get the same workspace for manual checks (OCR settings stay
+ * with Cybria); others see Instructor Approvals only. The server and database rules enforce the same.
  */
 export function AdminVerifications({ cybria = false }: { cybria?: boolean }) {
+  const { can } = useAuth();
+  const full = cybria || can('documents');
+  const base = cybria ? '/cybria/documents' : '/admin/verifications';
   const { data: users } = useAllUsers();
-  const { data: records } = useAllDocuments(cybria);
+  const { data: records } = useAllDocuments(full);
   const [params, setParams] = useSearchParams();
   const asked = params.get('tab') as Tab | null;
-  const tab: Tab = asked && (cybria || !DOC_TABS.includes(asked)) ? asked : cybria ? 'documents' : 'pending_review';
+  const tab: Tab = asked && (full || !DOC_TABS.includes(asked)) ? asked : full ? 'documents' : 'pending_review';
   const setTab = (t: Tab) => setParams({ tab: t });
   const instructors = users.filter(u => u.role === 'instructor');
   // "Document updates": verified instructors who sent a renewed document.
@@ -41,28 +45,28 @@ export function AdminVerifications({ cybria = false }: { cybria?: boolean }) {
 
   return (
     <>
-      <PageHeader title={cybria ? 'Document Verification' : 'Instructor Approvals'}
-        subtitle={cybria ? undefined : 'Approve instructors or ask them for changes. Instructor documents are checked by Cybria.'} />
-      {cybria && <AutomationStrip />}
+      <PageHeader title={cybria ? 'Document Verification' : full ? 'Instructor Documents and Approvals' : 'Instructor Approvals'}
+        subtitle={cybria ? undefined : full ? 'Check each document against the file (number, name, expiry date), then approve or reject it. Approve the instructor once their documents are verified.' : 'Approve instructors or ask them for changes. Instructor documents are checked by an administrator with Document Verification access.'} />
+      {full && <AutomationStrip settingsLink={cybria} />}
       <Tabs value={tab} onChange={setTab} tabs={[
-        ...(cybria ? [{ value: 'documents' as Tab, label: 'Documents', count: queue }, { value: 'compliance' as Tab, label: 'Compliance' }] : []),
+        ...(full ? [{ value: 'documents' as Tab, label: 'Documents', count: queue }, { value: 'compliance' as Tab, label: 'Compliance' }] : []),
         { value: 'pending_review', label: 'Awaiting review', count: count('pending_review') },
-        ...(cybria ? [{ value: 'updates' as Tab, label: 'Document updates', count: count('updates') }] : []),
+        ...(full ? [{ value: 'updates' as Tab, label: 'Document updates', count: count('updates') }] : []),
         { value: 'not_submitted', label: 'Not submitted', count: count('not_submitted') },
         { value: 'rejected', label: 'Needs changes', count: count('rejected') },
         { value: 'verified', label: 'Verified', count: count('verified') },
       ]} />
       <div className="mt-4 space-y-4">
         {tab === 'documents' ? <DocumentsTab />
-          : tab === 'compliance' ? <ComplianceTab users={users} />
+          : tab === 'compliance' ? <ComplianceTab users={users} base={base} />
           : list.length === 0 ? <Card><EmptyState icon={<ShieldCheck className="size-6" />} title="Nothing here" /></Card>
-          : list.map(u => <InstructorReview key={u.id} instructor={u} records={records.filter(r => r.instructorId === u.id)} cybria={cybria} />)}
+          : list.map(u => <InstructorReview key={u.id} instructor={u} records={records.filter(r => r.instructorId === u.id)} full={full} base={base} />)}
       </div>
     </>
   );
 }
 
-function InstructorReview({ instructor, records, cybria }: { instructor: UserProfile; records: DocRecord[]; cybria: boolean }) {
+function InstructorReview({ instructor, records, full, base }: { instructor: UserProfile; records: DocRecord[]; full: boolean; base: string }) {
   const { data: priv } = useDoc(doc(db, 'users', instructor.id, 'private', 'profile'), (_, d) => d as Record<string, any>);
   const docs = (priv?.verification ?? {}) as Record<string, VerificationDocument>;
   const legacy = legacyVerificationDocs(priv?.legacy);
@@ -96,7 +100,7 @@ function InstructorReview({ instructor, records, cybria }: { instructor: UserPro
           </div>
         ) : <Badge tone="green">Verified</Badge>}
       />
-      {!cybria ? (
+      {!full ? (
         <div className="p-5">
           <div className="flex flex-wrap gap-2">
             {VERIFICATION_STEPS.map(s => (
@@ -105,7 +109,7 @@ function InstructorReview({ instructor, records, cybria }: { instructor: UserPro
               </span>
             ))}
           </div>
-          <p className="mt-2 text-xs text-ink-500">Document checks (files, OCR results, expiry) are handled by Cybria.</p>
+          <p className="mt-2 text-xs text-ink-500">Document checks (files and expiry dates) are done by an administrator with Document Verification access.</p>
         </div>
       ) : <div className="grid gap-3 p-5 sm:grid-cols-2 lg:grid-cols-4">
         {VERIFICATION_STEPS.map(s => {
@@ -118,7 +122,7 @@ function InstructorReview({ instructor, records, cybria }: { instructor: UserPro
               <div key={s.key} className="rounded-xl border border-ink-200 p-3 text-sm dark:border-ink-700">
                 <p className="flex items-center justify-between gap-2 font-semibold">{s.label}<DocStatusBadge status={recordStatus(rec)} /></p>
                 <p className="mt-1 text-ink-500">Version {rec.latestVersion}{rec.verifiedExpiry ? ` · verified expiry ${rec.verifiedExpiry.split('-').reverse().join('/')}` : d?.expiry ? ` · typed expiry ${normaliseExpiry(d.expiry)?.split('-').reverse().join('/') ?? d.expiry}` : ''}</p>
-                <Link to={`/cybria/documents?tab=documents&doc=${rec.id}`} className="mt-2 inline-flex items-center gap-1 text-xs font-bold underline"><ExternalLink className="size-3" />Open document review</Link>
+                <Link to={`${base}?tab=documents&doc=${rec.id}`} className="mt-2 inline-flex items-center gap-1 text-xs font-bold underline"><ExternalLink className="size-3" />Open document review</Link>
               </div>
             );
           }

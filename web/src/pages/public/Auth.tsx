@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { createUserWithEmailAndPassword, sendPasswordResetEmail, signInWithEmailAndPassword, updateProfile } from 'firebase/auth';
+import { createUserWithEmailAndPassword, sendPasswordResetEmail, signInWithEmailAndPassword, updateProfile, type MultiFactorResolver } from 'firebase/auth';
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { CarFront, GraduationCap } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -12,6 +12,7 @@ import { DEFAULT_TIMEZONE } from '@shared/time';
 import { homePath } from '@/lib/routes';
 import { useAuth } from '@/auth/AuthProvider';
 import { Logo } from '@/components/AppShell';
+import { SecondStepForm, secondStepNeeded } from '@/components/TwoStep';
 import { Button, Input, Select } from '@/components/ui';
 import { errorMessage } from '@/lib/api';
 import { auth, db } from '@/lib/firebase';
@@ -57,6 +58,16 @@ export function Login() {
   const navigate = useNavigate();
   const form = useForm<z.infer<typeof loginSchema>>({ resolver: zodResolver(loginSchema) });
   const next = params.get('next');
+  // Administrators with two-step sign-in: the password was right, now the authenticator code.
+  const [resolver, setResolver] = useState<MultiFactorResolver | null>(null);
+
+  if (resolver) {
+    return (
+      <AuthFrame title="Enter your code" subtitle="Two-step sign-in for administrators">
+        <SecondStepForm resolver={resolver} onDone={() => navigate(next || '/app', { replace: true })} onCancel={() => setResolver(null)} />
+      </AuthFrame>
+    );
+  }
 
   if (!loading && user && (profile || isAdmin)) {
     return <Navigate to={next || (profile ? homePath(profile.role) : '/admin')} replace />;
@@ -67,6 +78,8 @@ export function Login() {
       await signInWithEmailAndPassword(auth, values.email.trim(), values.password);
       navigate(next || '/app', { replace: true });
     } catch (err) {
+      const r = secondStepNeeded(err);
+      if (r) { setResolver(r); return; }
       form.setError('root', { message: errorMessage(err) });
     }
   });

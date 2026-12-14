@@ -1,6 +1,6 @@
 // Commission rules: priority, effective dates, introductory places, amounts and validation.
 import { assert, describe, test } from 'vitest';
-import { INITIAL_VERSION, activeVersion, resolveCommission, splitCommission, upcomingChange, validRate, type CommissionVersion, type CustomRateEntry } from '@shared/commission';
+import { INITIAL_VERSION, activeVersion, gstModeOf, rateLabel, resolveCommission, splitCommission, upcomingChange, validRate, type CommissionVersion, type CustomRateEntry } from '@shared/commission';
 import { DEFAULT_ACCOUNTING_SETTINGS, lessonLines } from '@shared/finance';
 
 const v = (effectiveFrom: string, defaultRate: number, introRate: number, introEnabled = true, introPlaces = 10, createdMs = 0): CommissionVersion =>
@@ -60,8 +60,8 @@ describe('which rate applies', () => {
 describe('amounts', () => {
   test('commission and earnings add up to the lesson price, to the cent', () => {
     for (const [price, rate] of [[75, 15], [100, 12.5], [130, 10], [99.99, 17.5], [0, 20], [73.33, 10]]) {
-      for (const gst of [false, true]) {
-        const s = splitCommission(price, rate, gst);
+      for (const [gst, incl] of [[false, false], [true, false], [true, true]]) {
+        const s = splitCommission(price, rate, gst, incl);
         assert.equal(Math.round((s.commission + s.commissionGst + s.earnings) * 100), Math.round(price * 100));
       }
     }
@@ -70,6 +70,20 @@ describe('amounts', () => {
   });
   test('10% + GST on a $75 lesson: $7.50 commission, $0.75 GST, $66.75 to the instructor', () => {
     assert.deepEqual(splitCommission(75, 10, true), { commission: 7.5, commissionGst: 0.75, earnings: 66.75 });
+  });
+  test('10% including GST on a $75 lesson: $7.50 in total ($6.82 + $0.68 GST), $67.50 to the instructor', () => {
+    assert.deepEqual(splitCommission(75, 10, true, true), { commission: 6.82, commissionGst: 0.68, earnings: 67.5 });
+    assert.deepEqual(splitCommission(130, 10, true, true), { commission: 11.82, commissionGst: 1.18, earnings: 117 });
+    // "Included" means nothing without GST.
+    assert.deepEqual(splitCommission(75, 10, false, true), { commission: 7.5, commissionGst: 0, earnings: 67.5 });
+  });
+  test('the default is 10% including GST (SafeLearners, 14 Dec 2026)', () => {
+    const r = resolveCommission({}, '2026-12-14');
+    assert.equal(r.rate, 10); assert.equal(r.gst, true); assert.equal(r.gstIncluded, true);
+    assert.equal(rateLabel(10, true, true), '10% incl. GST'); assert.equal(rateLabel(10, true), '10% + GST'); assert.equal(rateLabel(10, false, true), '10%');
+    assert.equal(gstModeOf(INITIAL_VERSION), 'included');
+    assert.equal(gstModeOf({ gstOnCommission: true }), 'added');
+    assert.equal(gstModeOf({ gstOnCommission: false, gstIncluded: true }), 'none');
   });
   test('rates are validated', () => {
     for (const ok of [0, 10, 12.5, 99.99]) assert.equal(validRate(ok), true, String(ok));

@@ -170,11 +170,13 @@ export function useBooking(id: string | undefined): Live<Booking | null> {
   return useDoc(id ? doc(db, 'bookings', id) : null, mapBooking);
 }
 
-export function useNotifications(userId: string | null | undefined): Live<AppNotification[]> {
+/** Notifications for one recipient, or several channels (e.g. 'admin' plus 'documents'). */
+export function useNotifications(userId: string | string[] | null | undefined): Live<AppNotification[]> {
+  const ids = Array.isArray(userId) ? userId.filter(Boolean) : userId ? [userId] : [];
   return useQuery(
-    userId ? query(collection(db, 'notifications'), where('userId', '==', userId), orderBy('createdAt', 'desc'), limit(40)) : null,
+    ids.length ? query(collection(db, 'notifications'), ids.length === 1 ? where('userId', '==', ids[0]) : where('userId', 'in', ids), orderBy('createdAt', 'desc'), limit(40)) : null,
     mapNotification,
-    `notifications:${userId}`,
+    `notifications:${ids.join(',')}`,
   );
 }
 

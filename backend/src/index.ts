@@ -84,3 +84,4 @@ export { adminDashboard } from './adminDashboard';
 export { payoutApprove, payoutBuildNow, payoutCancel, payoutDaily, payoutMarkPaid } from './payouts';
 export { calendarFeed, calendarFeedLink } from './calendar';
 export { cardPaymentSettings, confirmCardPayment, createCardCheckout, stripeWebhook } from './payments';
+export { resetAdminTwoStep, saveSecuritySettings, securityOverview } from './security';

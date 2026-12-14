@@ -9,7 +9,7 @@ import { Card, EmptyState } from '@/components/ui';
 
 export const ADMIN_SECTIONS: { path: string; needs: [ModuleKey, Action][]; superOnly?: boolean }[] = [
   { path: '/admin', needs: [['reports', 'view']] },
-  { path: '/admin/verifications', needs: [['instructors', 'view']] },
+  { path: '/admin/verifications', needs: [['instructors', 'view'], ['documents', 'view']] },
   { path: '/admin/users', needs: [['learners', 'view'], ['instructors', 'view']] },
   { path: '/admin/bookings', needs: [['bookings', 'view']] },
   { path: '/admin/reviews', needs: [['reviews', 'view']] },

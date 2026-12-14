@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { onAuthStateChanged, signOut as fbSignOut, type User } from 'firebase/auth';
+import { multiFactor, onAuthStateChanged, signOut as fbSignOut, type IdTokenResult, type User } from 'firebase/auth';
 import { doc } from 'firebase/firestore';
 import { allows, type Action, type AdminStatus, type ModuleKey, type Perms } from '@shared/access';
 import type { UserProfile } from '@shared/domain';
@@ -27,6 +27,13 @@ interface AuthState {
   signOut: () => Promise<void>;
   /** Re-run onboarding (e.g. right after sign-up with a referral code). */
   onboard: (referralCode?: string) => Promise<void>;
+  /**
+   * Two-step sign-in for administrators: `pending` while an admin who must use it signed in without the
+   * second step (the app then shows the set-up / sign-in-again screen instead of the admin panel).
+   */
+  twoStep: { required: boolean; pending: boolean; enrolled: boolean };
+  /** Re-reads the sign-in token (after setting up an authenticator). */
+  refreshToken: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthState | null>(null);
@@ -41,6 +48,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Routing waits for the first onboarding call after sign-in (it may grant admin rights).
   const [onboarded, setOnboarded] = useState(false);
   const [viewAsUid, setViewAsUid] = useState<string | null>(() => sessionStorageGet(VIEW_AS_KEY));
+  const [twoStep, setTwoStep] = useState({ required: false, pending: false, enrolled: false });
+  const applyToken = useCallback((u: User, token: IdTokenResult) => {
+    setIsAdmin(token.claims.admin === true);
+    setIsSuper(token.claims.sa === true);
+    const required = token.claims.admin === true && token.claims.mfa === true;
+    setTwoStep({ required, pending: required && !token.signInSecondFactor, enrolled: multiFactor(u).enrolledFactors.length > 0 });
+  }, []);
 
   const onboard = useCallback(async (referralCode?: string) => {
     const current = auth.currentUser;
@@ -52,14 +66,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       console.warn('Onboarding call failed', err);
     }
     const token = await current.getIdTokenResult();
-    setIsAdmin(token.claims.admin === true);
-    setIsSuper(token.claims.sa === true);
+    applyToken(current, token);
     // One login record per browser session for admins (login history in the Super Admin).
     if (token.claims.admin === true && !sessionStorageGet('sl:adminLogin')) {
       sessionStorageSet('sl:adminLogin', '1');
       api.recordAdminLogin({}).catch(() => undefined);
     }
-  }, []);
+  }, [applyToken]);
 
   useEffect(() => {
     return onAuthStateChanged(auth, async u => {
@@ -67,8 +80,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (u) {
         setOnboarded(false);
         const token = await u.getIdTokenResult();
-        setIsAdmin(token.claims.admin === true);
-        setIsSuper(token.claims.sa === true);
+        applyToken(u, token);
         setAuthReady(true);
         // Don't block the app for long if the network is slow.
         await Promise.race([onboard(), new Promise(r => setTimeout(r, 8000))]);
@@ -76,6 +88,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       } else {
         setIsAdmin(false);
         setIsSuper(false);
+        setTwoStep({ required: false, pending: false, enrolled: false });
         sessionStorageSet('sl:adminLogin', null);
         setViewAsUid(null);
         sessionStorageSet(VIEW_AS_KEY, null);
@@ -83,7 +96,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setAuthReady(true);
       }
     });
-  }, [onboard]);
+  }, [onboard, applyToken]);
+
+  const refreshToken = useCallback(async () => {
+    const u = auth.currentUser;
+    if (!u) return;
+    await u.getIdToken(true);
+    applyToken(u, await u.getIdTokenResult());
+  }, [applyToken]);
 
   const effectiveUid = isAdmin && viewAsUid ? viewAsUid : user?.uid ?? null;
   const profileLive = useUser(effectiveUid);
@@ -111,7 +131,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await fbSignOut(auth);
     },
     onboard,
-  }), [user, profileLive.data, profileLive.loading, effectiveUid, isAdmin, isSuper, adminAccount, can, acctLive.loading, viewAsUid, authReady, onboarded, onboard]);
+    twoStep,
+    refreshToken,
+  }), [user, profileLive.data, profileLive.loading, effectiveUid, isAdmin, isSuper, adminAccount, can, acctLive.loading, viewAsUid, authReady, onboarded, onboard, twoStep, refreshToken]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
