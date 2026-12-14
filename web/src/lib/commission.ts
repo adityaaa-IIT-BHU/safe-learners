@@ -76,6 +76,11 @@ export function useMyCommission(uid: string | null | undefined) {
 /** Today in Sydney, YYYY-MM-DD (matches the server's effective-date rule). */
 export const sydneyToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Sydney' }).format(new Date());
 
+/** Days from today to a YYYY-MM-DD date (clause 2(d) of the instructor agreement needs 28). */
+export const noticeDays = (today: string, day: string) => Math.round((Date.parse(`${day}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000);
+export const plusDays = (today: string, n: number) => new Date(Date.parse(`${today}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+
+
 /**
  * An instructor's commission for display: each confirmed lesson uses the rate fixed when it was
  * booked; anything else (proposals, price previews) uses the instructor's current rate.

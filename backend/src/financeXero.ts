@@ -285,14 +285,16 @@ async function syncAllocation(t: Tx): Promise<string> {
 
 async function syncRefund(t: Tx, s: AccountingSettings): Promise<string> {
   const ids: string[] = [];
+  // Refunds sent back to a card come out of the card-payments clearing account (when one is set).
+  const account = t.paymentMethod === 'card' && s.cardBankAccount ? s.cardBankAccount : s.refundBankAccount!;
   await syncPieces(t, async (p, srcId, srcType, i) => {
     const r = await xeroFetch(`${API}/Payments`, {
       method: 'PUT',
-      idempotency: bodyKey(t.id, `refund-${i}`, { srcId, a: p.amount, d: t.transferDate ?? t.date, acc: s.refundBankAccount }),
+      idempotency: bodyKey(t.id, `refund-${i}`, { srcId, a: p.amount, d: t.transferDate ?? t.date, acc: account }),
       body: {
         Payments: [{
           ...(srcType === 'credit_purchase' ? { Prepayment: { PrepaymentID: srcId } } : { CreditNote: { CreditNoteID: srcId } }),
-          Account: accountRef(s.refundBankAccount!),
+          Account: accountRef(account),
           Amount: p.amount,
           Date: t.transferDate ?? t.date,
           Reference: `Refund ${t.reference ?? ''}`.trim().slice(0, 255),

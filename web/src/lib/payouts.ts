@@ -15,12 +15,12 @@ async function start(title: string, st: StatementDoc, meta: [string, string][]) 
   const pdf = new jsPDF({ unit: 'pt', format: 'a4' });
   const W = pdf.internal.pageSize.getWidth();
   const M = 48;
-  pdf.setFont('helvetica', 'bold').setFontSize(18).setTextColor(20).text(SELLER.name, M, 56);
-  pdf.setFontSize(20).text(title, W - M, 56, { align: 'right' });
-  pdf.setFont('helvetica', 'normal').setFontSize(9.5).setTextColor(90).text([`ABN ${SELLER.abn}`, SELLER.email], M, 72);
+  pdf.setFont('helvetica', 'bold').setFontSize(18).setTextColor(20).text(SELLER.brand, M, 56);
+  pdf.setFontSize(title.length > 18 ? 16 : 20).text(title, W - M, 56, { align: 'right' });
+  pdf.setFont('helvetica', 'normal').setFontSize(9).setTextColor(90).text([SELLER.name, `ABN ${SELLER.abn}`, SELLER.email], M, 72);
   let ry = 76;
   for (const [k, v] of meta) { pdf.setTextColor(110).text(k, W - M - 170, ry); pdf.setTextColor(20).text(v, W - M, ry, { align: 'right' }); ry += 14; }
-  let y = Math.max(110, ry + 14);
+  let y = Math.max(122, ry + 14);
   pdf.setTextColor(110).setFontSize(9).text(title === 'TAX INVOICE' ? 'BILL TO' : 'INSTRUCTOR', M, y);
   pdf.setTextColor(20).setFontSize(11).setFont('helvetica', 'bold').text(st.billingName || st.instructorName, M, y + 15);
   pdf.setFont('helvetica', 'normal').setFontSize(9.5).setTextColor(90);
@@ -126,4 +126,27 @@ export function downloadRunCsv(runId: string, statements: StatementDoc[]) {
   a.download = `Payout_run_${runId}.csv`;
   a.click();
   URL.revokeObjectURL(a.href);
+}
+
+/** A ledger line as the instructor can read it (commissionLedger). */
+export interface PeriodLine { lessonDay: string; ref?: string | null; price: number; rate: number; gstIncluded?: boolean; commission: number; commissionGst?: number; earnings: number; status: string }
+
+/**
+ * Monthly, quarterly or annual statement (Independent Contractor Agreement, clause 2(c)): every lesson
+ * and kept late-cancellation fee in the period, with the commission and the instructor's earnings.
+ */
+export async function downloadPeriodStatement(o: { kind: 'Monthly' | 'Quarterly' | 'Annual'; label: string; from: string; to: string; instructorName: string; billingName?: string | null; billingAbn?: string | null; lines: PeriodLine[] }) {
+  const lines = [...o.lines].sort((a, b) => a.lessonDay.localeCompare(b.lessonDay));
+  const sum = (f: (l: PeriodLine) => number) => Math.round(lines.reduce((a, l) => a + f(l), 0) * 100) / 100;
+  const totals = { gross: sum(l => l.price), commission: sum(l => l.commission), gst: sum(l => l.commissionGst ?? 0), net: sum(l => l.earnings) };
+  const st = { instructorName: o.instructorName, billingName: o.billingName, billingAbn: o.billingAbn } as StatementDoc;
+  const { pdf, W, M, y: y0 } = await start(`${o.kind.toUpperCase()} STATEMENT`, st, [['Period', o.label], ['Dates', `${auDate(o.from)} – ${auDate(o.to)}`], ['Lessons', String(lines.length)]]);
+  let y = lines.length
+    ? table(pdf, M, W, y0, ['Date', 'Booking', 'Lesson value', 'Commission', 'GST', 'You earn'],
+      lines.map(l => [auDate(l.lessonDay), `${l.ref ?? '—'}${l.status === 'late_fee' ? ' (late fee)' : ''}`, aud(l.price), `${aud(l.commission)} (${l.rate}%${l.gstIncluded ? ' incl. GST' : ''})`, aud(l.commissionGst ?? 0), aud(l.earnings)]),
+      ['l', 'l', 'r', 'r', 'r', 'r'], [0.14, 0.26, 0.14, 0.2, 0.11, 0.15])
+    : (pdf.setFontSize(10).setTextColor(90).text('No lessons in this period.', M, y0 + 10), y0 + 16);
+  y = sums(pdf, W, M, y, [['Lesson value', aud(totals.gross)], ['Commission', `-${aud(totals.commission)}`], ['GST on commission', `-${aud(totals.gst)}`], ['Your earnings', aud(totals.net), true]]);
+  pdf.setFont('helvetica', 'normal').setFontSize(8.5).setTextColor(110).text(['Payouts, tax invoices and bank transfers are shown on your fortnightly payout documents.', 'This statement is provided under clause 2(c) of your Independent Contractor Agreement.'], M, y + 30);
+  pdf.save(`${o.kind}_statement_${o.instructorName.replace(/[^A-Za-z0-9]+/g, '_')}_${o.from}.pdf`);
 }

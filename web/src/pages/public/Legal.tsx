@@ -1,26 +1,43 @@
-// Terms of use and privacy policy. DRAFT text describing what the app actually does with bookings,
-// payments and personal information. It must be reviewed and approved by Safe Learners (and its legal
+// Terms of use and privacy policy: DRAFT text describing what the app actually does with bookings,
+// payments and personal information. They must be reviewed and approved by Safe Learners (and its legal
 // adviser) before the platform goes live; the banner says so until DRAFT is set to false.
+// The Refund Policy and the Independent Contractor Agreement are final (SafeLearners' lawyer,
+// 14 December 2026); their wording lives in shared/legal.ts.
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { FREE_CANCELLATION_HOURS } from '@shared/domain';
+import { AGREEMENT_TITLE, COMPANY, REFUND_POLICY, REFUND_POLICY_VERSION, agreementBlocks, type LegalBlock } from '@shared/legal';
 import { PublicLayout, SUPPORT_EMAIL } from './Layout';
 
 const DRAFT = true;
 const UPDATED = '4 December 2026';
-const BUSINESS = 'Safe Learners Australia (ABN 74 679 772 840)';
+const BUSINESS = `${COMPANY.display} (ABN ${COMPANY.abn})`;
 
-function LegalPage({ title, children }: { title: string; children: ReactNode }) {
+/** Clauses that carry their own numbering, e.g. "(a)", "A.", "iv." (others get a bullet). */
+const NUMBERED = /^(\([a-z]+\)|[A-Z]\.|[ivx]+\.)\s/;
+
+/** Renders policy text kept in shared/legal.ts (headings, paragraphs, two levels of list). */
+export function LegalBlocks({ blocks }: { blocks: LegalBlock[] }) {
+  return (
+    <>
+      {blocks.map((b, i) => b.kind === 'h' ? <h2 key={i}>{b.text}</h2>
+        : b.kind === 'p' ? <p key={i}>{b.text}</p>
+        : <p key={i} className={b.kind === 'li' ? '!mt-1.5 pl-4' : '!mt-1 pl-10'}>{NUMBERED.test(b.text) ? '' : b.kind === 'li' ? '• ' : '◦ '}{b.text}</p>)}
+    </>
+  );
+}
+
+function LegalPage({ title, children, draft = DRAFT, updated = UPDATED }: { title: string; children: ReactNode; draft?: boolean; updated?: string }) {
   return (
     <PublicLayout>
       <article className="mx-auto max-w-3xl px-4 py-10 sm:px-6 [&_h2]:mb-2 [&_h2]:mt-8 [&_h2]:text-lg [&_h2]:font-bold [&_li]:mt-1 [&_p]:mt-2 [&_ul]:mt-2 [&_ul]:list-disc [&_ul]:pl-6 text-[15px] leading-relaxed text-ink-700 dark:text-ink-300">
-        {DRAFT && (
+        {draft && (
           <p className="mb-6 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200">
             Draft for review. This text has not yet been approved by Safe Learners and may change before launch.
           </p>
         )}
         <h1 className="text-3xl font-extrabold tracking-tight text-ink-950 dark:text-white">{title}</h1>
-        <p className="text-sm text-ink-500">Last updated {UPDATED}</p>
+        <p className="text-sm text-ink-500">Last updated {updated}</p>
         {children}
         <p className="mt-10 text-sm text-ink-500">Questions? Email <a className="underline" href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a> or visit the <Link className="underline" to="/support">Help centre</Link>.</p>
       </article>
@@ -45,7 +62,7 @@ export function Terms() {
       <h2>3. Bookings, changes and cancellations</h2>
       <ul>
         <li>A booking is confirmed when it appears as confirmed in your account.</li>
-        <li>You can cancel or reschedule without charge up to {FREE_CANCELLATION_HOURS} hours before the lesson. Closer to the lesson, you can ask to cancel; your instructor (or the Safe Learners office) decides whether a cancellation fee applies. Our full cancellation and refund policy applies.</li>
+        <li>You can cancel or reschedule without charge up to {FREE_CANCELLATION_HOURS} hours before the lesson. Closer to the lesson, you can ask to cancel; your instructor (or the Safe Learners office) decides whether a cancellation fee applies. Our <Link className="underline" to="/refund-policy">refund policy</Link> applies.</li>
         <li>If an instructor or the Safe Learners office cancels or moves a lesson, you will be told, and any lesson credit used is returned to your wallet unless a fee was agreed.</li>
         <li>Instructors can propose lesson times; a proposal that is not accepted in time lapses automatically.</li>
       </ul>
@@ -53,7 +70,7 @@ export function Terms() {
       <h2>4. Prices, payment and wallet credit</h2>
       <ul>
         <li>Lesson prices are shown before you book. Payment for a lesson is due before it starts.</li>
-        <li>Credit in your Safe Learners wallet is used automatically for bookings. You can ask for unused credit back; each request is reviewed and approved refunds are paid by bank transfer.</li>
+        <li>Credit in your Safe Learners wallet is used automatically for bookings. You can ask for unused credit back under our <Link className="underline" to="/refund-policy">refund policy</Link>; each request is reviewed, and approved refunds are returned to your original payment method within 5–10 business days.</li>
         <li>Promotional and referral credit has no cash value unless we say otherwise.</li>
       </ul>
 
@@ -61,7 +78,7 @@ export function Terms() {
       <ul>
         <li>Instructors must hold, and keep current, the licences, checks and registrations required for driving instruction (including a driver licence, driving instructor licence, Working With Children Check and vehicle registration).</li>
         <li>Instructors upload these documents for checking. An instructor whose required documents are missing or expired may be unable to take new bookings.</li>
-        <li>Safe Learners keeps a service fee (commission) plus GST from each lesson, as set out in the instructor agreement, and pays instructors every fortnight by bank transfer. Each payout comes with an activity statement, a tax invoice for the service fee and a payout summary.</li>
+        <li>Instructors sign the Safe Learners <Link className="underline" to="/instructor-agreement">Independent Contractor Agreement</Link> before using the platform. Safe Learners keeps the commission set out in that agreement (currently 10% including GST) from each lesson and pays instructors every fortnight by bank transfer, with an activity statement, a tax invoice for the commission and a payout summary; monthly, quarterly and annual statements are available in the instructor portal.</li>
         <li>If a required document expires, the instructor can’t take new bookings and their future lessons are cancelled, with learners refunded to their wallet, until a renewed document is verified.</li>
       </ul>
 
@@ -120,6 +137,25 @@ export function Privacy() {
 
       <h2>7. Changes</h2>
       <p>We will post any update to this policy here and tell you about significant changes.</p>
+    </LegalPage>
+  );
+}
+
+export function RefundPolicy() {
+  return (
+    <LegalPage title="Refund Policy" draft={false} updated={REFUND_POLICY_VERSION}>
+      <LegalBlocks blocks={REFUND_POLICY} />
+      <p className="mt-6 rounded-xl bg-ink-50 p-3 text-sm dark:bg-ink-800/60">Learners with an account can ask for a refund from <Link className="font-semibold underline" to="/learner/wallet">Wallet → Refunds</Link>. Nothing in this policy limits your rights under the Australian Consumer Law.</p>
+    </LegalPage>
+  );
+}
+
+/** The agreement as instructors sign it (blank here; the instructor portal fills in their details). */
+export function InstructorAgreement() {
+  return (
+    <LegalPage title={AGREEMENT_TITLE} draft={false} updated={REFUND_POLICY_VERSION}>
+      <p className="rounded-xl bg-ink-50 p-3 text-sm dark:bg-ink-800/60">Instructors sign this agreement electronically in the instructor portal, with their own details and current commission filled in. A signed copy can be downloaded from Settings at any time.</p>
+      <LegalBlocks blocks={agreementBlocks()} />
     </LegalPage>
   );
 }

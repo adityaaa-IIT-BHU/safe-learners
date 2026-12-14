@@ -68,6 +68,8 @@ export interface UserProfile {
   gender?: string;
   photoUrl?: string;
   timezone?: string;
+  /** Instructors: the Independent Contractor Agreement version they have signed (server-set). */
+  agreementVersion?: string;
   accountStatus?: 'active' | 'disabled';
   /** Document eligibility (instructors). */
   compliance?: ComplianceStatus;

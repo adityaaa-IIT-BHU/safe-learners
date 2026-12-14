@@ -304,7 +304,7 @@ export const REFUND_STATUS: Record<RefundStatus, { label: string; tone: 'slate' 
   awaiting_approval: { label: 'Awaiting approval', tone: 'amber' },
   approved: { label: 'Approved', tone: 'blue' },
   rejected: { label: 'Rejected', tone: 'red' },
-  awaiting_transfer: { label: 'Awaiting manual transfer', tone: 'blue' },
+  awaiting_transfer: { label: 'Approved, refund being sent', tone: 'blue' },
   processing: { label: 'Processing', tone: 'blue' },
   completed: { label: 'Completed', tone: 'green' },
   attention: { label: 'Requires attention', tone: 'red' },

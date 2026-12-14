@@ -1,6 +1,6 @@
 import { collection, doc, limit, orderBy, query } from 'firebase/firestore';
 import { AlertTriangle, ArrowLeftRight, CheckCircle2, FileText, RefreshCw, RotateCcw, Scale, Search, Settings2, ShieldCheck, Undo2, Users as UsersIcon, Wallet } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { FINANCE_TX, INVOICE_STATUS, PAYMENT_METHOD_LABELS, REFUND_STATUS, SYNC_STATUS, missingSettings, money, settingsFrom, type AccountingSettings, type FinanceTxType } from '@shared/finance';
@@ -10,6 +10,7 @@ import { api, errorMessage } from '@/lib/api';
 import { toDate, useDoc, useQuery } from '@/lib/data';
 import { mapFinanceTx, mapInvoice, mapRefund, type FinanceTx, type InvoiceView, type RefundView } from '@/lib/finance';
 import { db } from '@/lib/firebase';
+import { refundReasonLabel } from '@shared/legal';
 import { CardPayments } from './CardPayments';
 import { Payouts } from './Payouts';
 import { useAllUsers } from './Overview';
@@ -283,7 +284,7 @@ function Refunds({ refunds, txs, users }: { refunds: RefundView[]; txs: FinanceT
         <Select label="Status" value={statusF} onChange={e => setStatusF(e.target.value)} wrapperClassName="w-56">
           <option value="">All</option>{Object.entries(REFUND_STATUS).map(([k, m]) => <option key={k} value={k}>{m.label}</option>)}
         </Select>
-        <p className="text-xs text-ink-500">Refunds are the only financial step that needs approval. Approved refunds are paid by bank transfer, then confirmed here.</p>
+        <p className="text-xs text-ink-500">Refunds are the only financial step that needs approval. Check each request against the <Link to="/refund-policy" target="_blank" className="underline">refund policy</Link>. Approved refunds go back to the original payment method: to the card for card payments, otherwise by bank transfer confirmed here.</p>
       </div>
       {list.length === 0 ? <EmptyState icon={<Undo2 className="size-6" />} title="No refund requests" /> : (
         <ul className="divide-y divide-ink-100 dark:divide-ink-800">
@@ -310,6 +311,13 @@ function RefundDetail({ r, txs, wallet }: { r: RefundView; txs: FinanceTx[]; wal
   const [ref, setRef] = useState('');
   const [date, setDate] = useState(sydneyToday());
   const [busy, setBusy] = useState<string | null>(null);
+  const [cards, setCards] = useState<{ enabled: boolean; total: number } | null>(null);
+  useEffect(() => {
+    if (r.status !== 'awaiting_transfer') return;
+    let live = true;
+    api.cardRefundOptions({ customerId: r.customerId }).then(o => { if (live) setCards(o); }).catch(() => { if (live) setCards(null); });
+    return () => { live = false; };
+  }, [r.id, r.status, r.customerId]);
   const credit = txs.filter(t => t.customerId === r.customerId && t.isCredit && (t.creditRemaining ?? 0) > 0.005);
   const cash = money(credit.filter(t => t.type === 'credit_purchase').reduce((a, t) => a + Number(t.creditRemaining), 0));
   const other = money(credit.filter(t => t.type !== 'credit_purchase').reduce((a, t) => a + Number(t.creditRemaining), 0));
@@ -325,7 +333,8 @@ function RefundDetail({ r, txs, wallet }: { r: RefundView; txs: FinanceTx[]; wal
           ['Customer', `${r.customerName}${r.customerEmail ? ` · ${r.customerEmail}` : ''}`], ['Requested', when(r.requestedAt)],
           ['Original payment reference', r.paymentReference ?? 'Not specified (any unused credit)'], ['Related invoice', r.invoiceNumber ?? '—'],
           ['Wallet balance now', formatMoney(wallet)], ['Unused credit', `${formatMoney(cash)} paid for · ${formatMoney(other)} promotional, goodwill or returned`],
-          ...(r.transferReference ? [['Bank transfer', `${r.transferReference} on ${auDate(r.transferDate)}`]] : []),
+          ...(r.reasonCode ? [['Refund policy reason', refundReasonLabel(r.reasonCode) ?? r.reasonCode]] : []),
+          ...(r.transferReference ? [[r.refundMethod === 'card' ? 'Refunded to card' : 'Bank transfer', `${r.transferReference} on ${auDate(r.transferDate)}`]] : []),
           ...(r.rejectionReason ? [['Rejection reason', r.rejectionReason]] : []),
         ] as [string, string][]).map(([k, v]) => <div key={k}><dt className="text-xs font-semibold uppercase text-ink-400">{k}</dt><dd>{v}</dd></div>)}
       </dl>
@@ -343,7 +352,14 @@ function RefundDetail({ r, txs, wallet }: { r: RefundView; txs: FinanceTx[]; wal
       )}
       {r.status === 'awaiting_transfer' && (
         <div className="space-y-2 rounded-xl border border-ink-200 p-3 dark:border-ink-700">
-          <p className="font-semibold">Pay {formatMoney(r.amount)} by bank transfer, then record it here.</p>
+          {cards?.enabled && cards.total > 0 && (
+            <div className="space-y-2 rounded-lg bg-ink-50 p-3 dark:bg-ink-800/60">
+              <p className="font-semibold">Refund {formatMoney(r.amount)} to the card the learner paid with</p>
+              <p className="text-xs text-ink-500">{cards.total + 0.005 >= r.amount ? `Up to ${formatMoney(cards.total)} of their card payments can be refunded. Stripe sends it back to the card; it usually appears within 5–10 business days.` : `Only ${formatMoney(cards.total)} of their card payments can still be refunded, less than this refund. Pay it by bank transfer instead.`}</p>
+              <Button disabled={cards.total + 0.005 < r.amount} loading={busy === 'card'} onClick={() => { if (window.confirm(`Refund ${formatMoney(r.amount)} to the learner’s card now? This can’t be undone.`)) void run('card', () => api.refundToCard({ id: r.id }), 'Refunded to the card. The learner has been told and the Xero entry is queued.'); }}>Refund to card</Button>
+            </div>
+          )}
+          <p className="font-semibold">{cards?.enabled && cards.total > 0 ? 'Or pay' : 'Pay'} {formatMoney(r.amount)} by bank transfer, then record it here.</p>
           <div className="grid gap-3 sm:grid-cols-2">
             <Input label="Transfer reference" value={ref} onChange={e => setRef(e.target.value)} />
             <Input label="Transfer date" type="date" max={sydneyToday()} value={date} onChange={e => setDate(e.target.value)} />

@@ -7,7 +7,7 @@
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-const ALL = ['regression', 'wallet_finance', 'commission', 'super_admin', 'admin_panel', 'p1_fixes', 'client_decisions', 'calendar_sync', 'card_payments', 'two_step_documents', 'documents'];
+const ALL = ['regression', 'wallet_finance', 'commission', 'super_admin', 'admin_panel', 'p1_fixes', 'client_decisions', 'calendar_sync', 'card_payments', 'two_step_documents', 'legal_refunds', 'documents'];
 const args = process.argv.slice(2);
 const named = args.filter(a => !a.startsWith('--'));
 const suites = named.length ? named : ALL.filter(s => s !== 'documents' || args.includes('--documents'));

@@ -9,6 +9,7 @@ import { errorMessage } from '@/lib/api';
 import { useDoc } from '@/lib/data';
 import { auth, db } from '@/lib/firebase';
 import { SUPPORT_EMAIL } from '../public/Layout';
+import { AgreementCard } from '@/components/InstructorAgreement';
 
 interface Billing { businessName: string; abn: string; address: string; suburb: string; postcode: string; state: string; gstRegistered: boolean }
 interface Bank { accountName: string; bsb: string; accountNumber: string }
@@ -126,6 +127,8 @@ export function InstructorSettings() {
           </Card>
         </div>
 
+        <div className="space-y-6">
+        <AgreementCard uid={me.id} name={`${me.firstName} ${me.surname ?? ''}`.trim()} />
         <Card className="h-fit p-5">
           <KeyRound className="size-6 text-ink-400" />
           <h3 className="mt-3 font-bold">Password</h3>
@@ -139,6 +142,7 @@ export function InstructorSettings() {
             }
           }}>Send reset link</Button>
         </Card>
+        </div>
       </div>
     </>
   );

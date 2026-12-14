@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { CREDIT_HOURLY_RATE, CREDIT_PACKAGES, STATUS_META, creditPackagePrice, displayRef, type CreditPackageId } from '@shared/domain';
 import { refundableAmount } from '@shared/finance';
+import { REFUND_REASONS } from '@shared/legal';
 import { formatDate } from '@shared/time';
 import { useAuth, useProfile } from '@/auth/AuthProvider';
 import { PaymentBadge, PaymentLines, lessonLabel } from '@/components/booking';
@@ -62,7 +63,7 @@ export function Wallet() {
         </div>
 
         <div className="space-y-6">
-          <Card className="sticky top-24">
+          <Card>
             <CardHeader title="Order summary" />
             <div className="space-y-3 p-5 text-sm">
               <div className="flex justify-between"><span>{hours} hr lesson credit</span><span>{formatMoney(quote.gross)}</span></div>
@@ -127,38 +128,40 @@ const SOURCE_LABEL: Record<string, string> = {
   adjustment: 'Correction', refund_payout: 'Refund', charge: 'Fee',
 };
 
-/** Ask for unused credit back (approved by an admin, paid by bank transfer), and past requests. */
+/** Ask for unused credit back under the Refund Policy (approved by an admin; paid back to the original payment method), and past requests. */
 function Refunds({ balance, topups }: { balance: number; topups: { id: string; amount: number; note: string; createdAt?: Date }[] }) {
   const { uid } = useAuth();
   const { data: refunds } = useMyRefunds(uid);
   const [open, setOpen] = useState(false);
   const [amount, setAmount] = useState('');
   const [reason, setReason] = useState('');
+  const [reasonCode, setReasonCode] = useState('');
   const [source, setSource] = useState('');
   const [busy, setBusy] = useState(false);
   const max = refundableAmount(balance, refunds.filter(r => r.status === 'awaiting_approval').map(r => r.amount));
   return (
     <Card>
-      <CardHeader title="Refunds" subtitle="Ask for unused credit back. An admin reviews every request; approved refunds are paid by bank transfer."
+      <CardHeader title="Refunds"
         action={<Button size="sm" variant="secondary" icon={<Undo2 className="size-4" />} disabled={max <= 0} onClick={() => { setAmount(max.toFixed(2)); setOpen(true); }}>Request a refund</Button>} />
+      <p className="border-b border-ink-100 px-5 py-3 text-sm text-ink-500 dark:border-ink-800 dark:text-ink-400">Ask for unused credit back under our <Link to="/refund-policy" target="_blank" className="font-semibold underline">refund policy</Link>. Approved refunds go back to your original payment method within 5–10 business days.</p>
       {refunds.length === 0 ? <EmptyState title="No refund requests" body={max > 0 ? `You can ask for up to ${formatMoney(max)}.` : 'Refunds are available when you have unused credit.'} /> : (
         <ul className="divide-y divide-ink-100 dark:divide-ink-800">
           {refunds.map(r => (
             <li key={r.id} className="space-y-1 px-5 py-3 text-sm">
               <div className="flex items-center justify-between gap-3"><span className="font-semibold">{r.number} · {formatMoney(r.amount)}</span><RefundStatusBadge status={r.status} /></div>
-              <p className="text-xs text-ink-500">Requested {r.requestedAt ? formatDate(r.requestedAt) : ''}{r.transferReference ? ` · paid, transfer ${r.transferReference}` : ''}</p>
+              <p className="text-xs text-ink-500">Requested {r.requestedAt ? formatDate(r.requestedAt) : ''}{r.transferReference ? (r.refundMethod === 'card' ? ' · refunded to your card' : ` · paid, transfer ${r.transferReference}`) : ''}</p>
               {r.rejectionReason && <p className="text-xs text-red-700">Reason: {r.rejectionReason}</p>}
             </li>
           ))}
         </ul>
       )}
       <Modal open={open} onClose={() => setOpen(false)} title="Request a refund"
-        footer={<Button loading={busy} disabled={!(Number(amount) > 0) || Number(amount) > max + 0.005 || reason.trim().length < 3} onClick={async () => {
+        footer={<Button loading={busy} disabled={!(Number(amount) > 0) || Number(amount) > max + 0.005 || !reasonCode || (reasonCode === 'other' && reason.trim().length < 3)} onClick={async () => {
           setBusy(true);
           try {
-            const r = await api.requestRefund({ amount: Number(amount), reason: reason.trim(), ...(source ? { sourceTxId: `credit__${source}` } : {}) });
+            const r = await api.requestRefund({ amount: Number(amount), reasonCode, reason: reason.trim(), ...(source ? { sourceTxId: `credit__${source}` } : {}) });
             toast.success(`Refund request ${r.number} sent. We’ll let you know once it’s reviewed.`);
-            setOpen(false); setReason(''); setSource('');
+            setOpen(false); setReason(''); setReasonCode(''); setSource('');
           } catch (err) { toast.error(errorMessage(err)); } finally { setBusy(false); }
         }}>Send request</Button>}>
         <div className="space-y-3">
@@ -169,8 +172,12 @@ function Refunds({ balance, topups }: { balance: number; topups: { id: string; a
               {topups.map(t => <option key={t.id} value={t.id}>{t.createdAt ? formatDate(t.createdAt) : ''} · {formatMoney(t.amount)} · {t.note}</option>)}
             </Select>
           )}
-          <Textarea label="Reason" value={reason} onChange={e => setReason(e.target.value)} placeholder="e.g. I’ve finished my lessons and have credit left over." />
-          <p className="text-xs text-ink-500">Approved credit is taken out of your wallet straight away, then paid to you by bank transfer.</p>
+          <Select label="Why are you asking for a refund?" value={reasonCode} onChange={e => setReasonCode(e.target.value)}>
+            <option value="">Choose a reason</option>
+            {REFUND_REASONS.map(r => <option key={r.code} value={r.code}>{r.label}</option>)}
+          </Select>
+          <Textarea label={reasonCode === 'other' ? 'Tell us what happened' : 'More details (optional)'} value={reason} onChange={e => setReason(e.target.value)} placeholder="Booking numbers, dates and anything else that helps us review your request quickly." />
+          <p className="text-xs text-ink-500">Refunds aren’t available for a change of mind, expired credit, late cancellations you were charged for, or your own booking errors. See the <Link to="/refund-policy" target="_blank" className="font-semibold underline">refund policy</Link>. If approved, the credit is taken out of your wallet and returned to your original payment method (card payments back to the card) within 5–10 business days.</p>
         </div>
       </Modal>
     </Card>

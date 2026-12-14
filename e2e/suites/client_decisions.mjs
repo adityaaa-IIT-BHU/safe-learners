@@ -30,18 +30,18 @@ let r = await call('createBooking', learner.token, { instructorId: bik.uid, less
 check('Commission', 'A lesson can be booked', !!r.bookingId, r.error);
 let led = await waitFor(`commissionLedger/${r.bookingId}`);
 check('Commission', 'Default is 10% including GST: $75 lesson → $6.82 fee + $0.68 GST ($7.50), instructor $67.50', led?.rate === 10 && led.gstOnCommission === true && led.gstIncluded === true && led.commission === 6.82 && led.commissionGst === 0.68 && led.earnings === 67.5, JSON.stringify(led && { rate: led.rate, c: led.commission, g: led.commissionGst, e: led.earnings }));
-r = await call('saveCommissionSettings', sup.token, { defaultRate: 12, introEnabled: false, introRate: 12, introPlaces: 0, gstOnCommission: false, effectiveFrom: day(new Date()), reason: 'Admin can change the rate' });
+r = await call('saveCommissionSettings', sup.token, { shortNoticeReason: 'e2e test', defaultRate: 12, introEnabled: false, introRate: 12, introPlaces: 0, gstOnCommission: false, effectiveFrom: day(new Date()), reason: 'Admin can change the rate' });
 check('Commission', 'Admin can change the percentage and GST setting', r.ok === true, r.error);
 r = await call('createBooking', learner.token, { instructorId: bik.uid, lessonType: 'lesson-1h', startAt: at(dayAhead(4), '10:00').toISOString(), pickupLocation: '1 Main St, Blacktown NSW 2148', pickupLat: -33.771, pickupLng: 150.906 });
 led = await waitFor(`commissionLedger/${r.bookingId}`);
 check('Commission', 'New lessons use the new structure (12%, no GST); earlier lessons keep theirs', led?.rate === 12 && led.commissionGst === 0 && led.earnings === 66 && (await getDoc(`commissionLedger/${(await list('commissionLedger')).find(l => l.rate === 10).id}`)).rate === 10);
 const changes = await list('commissionChanges');
 check('Commission', 'The change is recorded with GST before and after', changes.some(c => c.after?.gstOnCommission === false && c.before?.gstOnCommission === true && c.before?.gstIncluded === true));
-await call('saveCommissionSettings', sup.token, { defaultRate: 10, introEnabled: false, introRate: 10, introPlaces: 0, gstOnCommission: true, gstIncluded: false, effectiveFrom: day(new Date()), reason: 'Plus GST still available' });
+await call('saveCommissionSettings', sup.token, { shortNoticeReason: 'e2e test', defaultRate: 10, introEnabled: false, introRate: 10, introPlaces: 0, gstOnCommission: true, gstIncluded: false, effectiveFrom: day(new Date()), reason: 'Plus GST still available' });
 r = await call('createBooking', learner.token, { instructorId: bik.uid, lessonType: 'lesson-1h', startAt: at(dayAhead(5), '10:00').toISOString(), pickupLocation: '1 Main St, Blacktown NSW 2148', pickupLat: -33.771, pickupLng: 150.906 });
 led = await waitFor(`commissionLedger/${r.bookingId}`);
 check('Commission', '"Plus GST" is still available: $75 → $7.50 + $0.75 GST, instructor $66.75', led?.gstIncluded === false && led.commission === 7.5 && led.commissionGst === 0.75 && led.earnings === 66.75, JSON.stringify(led && { c: led.commission, g: led.commissionGst, e: led.earnings }));
-await call('saveCommissionSettings', sup.token, { defaultRate: 10, introEnabled: false, introRate: 10, introPlaces: 0, gstOnCommission: true, gstIncluded: true, effectiveFrom: day(new Date()), reason: 'Back to 10% including GST' });
+await call('saveCommissionSettings', sup.token, { shortNoticeReason: 'e2e test', defaultRate: 10, introEnabled: false, introRate: 10, introPlaces: 0, gstOnCommission: true, gstIncluded: true, effectiveFrom: day(new Date()), reason: 'Back to 10% including GST' });
 const summary = await getDoc(`users/${bik.uid}/private/commission`);
 check('Commission', 'Instructor’s rate summary shows 10% including GST', summary?.rate === 10 && summary?.gst === true && summary?.gstIncluded === true, JSON.stringify(summary));
 

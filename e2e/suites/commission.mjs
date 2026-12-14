@@ -26,7 +26,7 @@ const profile = uid => getDoc(`commissionProfiles/${uid}`);
 const summary = uid => getDoc(`users/${uid}/private/commission`);
 
 // ---------- 1. Structure ----------
-let r = await call('saveCommissionSettings', admin.token, { defaultRate: 20, introEnabled: true, introRate: 10, introPlaces: 10, effectiveFrom: today, reason: 'E2E: first 10 instructors at 10%' });
+let r = await call('saveCommissionSettings', admin.token, { shortNoticeReason: 'e2e test', defaultRate: 20, introEnabled: true, introRate: 10, introPlaces: 10, effectiveFrom: today, reason: 'E2E: first 10 instructors at 10%' });
 check('Settings', 'Admin saves a structure (default 20%, introductory 10% for 10 places)', r.ok, JSON.stringify(r));
 check('Settings', 'Test account (Bik) not given a place', !(await profile(bik.uid))?.intro);
 
@@ -49,13 +49,13 @@ check('Audit', 'Each place allocation recorded with approval date', changesAll.f
 
 // ---------- 3. Custom rates ----------
 const [i1, i2] = instructors;
-r = await call('setInstructorCommission', admin.token, { uid: i1.uid, rate: 12, effectiveFrom: today, reason: 'Negotiated rate' });
+r = await call('setInstructorCommission', admin.token, { shortNoticeReason: 'e2e test', uid: i1.uid, rate: 12, effectiveFrom: today, reason: 'Negotiated rate' });
 check('Custom', 'Custom 12% overrides the introductory 10%', r.effective?.rate === 12 && (await summary(i1.uid))?.category === 'custom', JSON.stringify(r));
-r = await call('setInstructorCommission', admin.token, { uid: i1.uid, rate: null, effectiveFrom: today, reason: 'Back to standard' });
+r = await call('setInstructorCommission', admin.token, { shortNoticeReason: 'e2e test', uid: i1.uid, rate: null, effectiveFrom: today, reason: 'Back to standard' });
 check('Custom', 'Removing the custom rate restores the introductory rate', r.effective?.rate === 10 && r.effective?.category === 'introductory' && (await summary(i1.uid))?.rate === 10, JSON.stringify(r));
 check('Custom', 'Introductory place kept after custom rate removed', (await profile(i1.uid))?.intro?.place === 1);
-await call('setInstructorCommission', admin.token, { uid: i2.uid, rate: 14, effectiveFrom: today, reason: 'Negotiated rate' });
-r = await call('saveCommissionSettings', admin.token, { defaultRate: 25, introEnabled: true, introRate: 10, introPlaces: 10, effectiveFrom: today, reason: 'E2E: default up to 25%' });
+await call('setInstructorCommission', admin.token, { shortNoticeReason: 'e2e test', uid: i2.uid, rate: 14, effectiveFrom: today, reason: 'Negotiated rate' });
+r = await call('saveCommissionSettings', admin.token, { shortNoticeReason: 'e2e test', defaultRate: 25, introEnabled: true, introRate: 10, introPlaces: 10, effectiveFrom: today, reason: 'E2E: default up to 25%' });
 check('Custom', 'Changing the default rate does not affect custom rates', (await summary(i2.uid))?.rate === 14 && (await summary(instructors[10].uid))?.rate === 25);
 check('Places', 'Changing the default rate does not change introductory places', (await profile(instructors[3].uid))?.intro?.place === 4 && (await summary(instructors[3].uid))?.rate === 10);
 
@@ -81,7 +81,7 @@ check('Security', 'Settings can only change through the audited server function 
 check('Security', 'Instructor can read their own summary', (await get(`users/${inst.uid}/private/commission`, inst)) === 200);
 
 // ---------- 5. Scheduled change ----------
-r = await call('saveCommissionSettings', admin.token, { defaultRate: 30, introEnabled: true, introRate: 10, introPlaces: 10, effectiveFrom: tomorrow, reason: 'E2E: scheduled rise' });
+r = await call('saveCommissionSettings', admin.token, { shortNoticeReason: 'e2e test', defaultRate: 30, introEnabled: true, introRate: 10, introPlaces: 10, effectiveFrom: tomorrow, reason: 'E2E: scheduled rise' });
 const s11 = await summary(instructors[10].uid);
 check('Schedule', 'A future change does not apply today; shown as upcoming', s11.rate === 25 && s11.upcoming?.rate === 30 && s11.upcoming?.effectiveFrom === tomorrow, JSON.stringify(s11));
 
@@ -98,7 +98,7 @@ check('Lessons', 'Partly paid from the wallet ($30): still one commission record
 check('Privacy', 'Learner cannot see the commission', (await get(`commissionLedger/${b1.bookingId}`, learner)) === 403 && !('commission' in bk1) && !('rate' in bk1));
 check('Privacy', 'Another instructor cannot see it', (await get(`commissionLedger/${b1.bookingId}`, inst)) === 403);
 check('Privacy', 'Its instructor can', (await get(`commissionLedger/${b1.bookingId}`, bik)) === 200);
-await call('setInstructorCommission', admin.token, { uid: bik.uid, rate: 12, effectiveFrom: today, reason: 'E2E custom' });
+await call('setInstructorCommission', admin.token, { shortNoticeReason: 'e2e test', uid: bik.uid, rate: 12, effectiveFrom: today, reason: 'E2E custom' });
 const l1b = await getDoc(`commissionLedger/${b1.bookingId}`);
 check('History', 'Changing the rate later leaves the booked lesson at its original rate', l1b.rate === 25 && l1b.commission === 18.75);
 const b2 = await book(dayAhead(4), '10:00');
@@ -123,7 +123,7 @@ check('Cancellations', 'Free cancellation: commission no longer counted', l2c?.s
 const b3old = b1; // completed, so book a fresh one at 12% then change rate and reschedule
 const b4 = await book(dayAhead(5), '10:00');
 const l4 = await ledger(b4.bookingId);
-await call('setInstructorCommission', admin.token, { uid: bik.uid, rate: 16, effectiveFrom: today, reason: 'E2E second custom' });
+await call('setInstructorCommission', admin.token, { shortNoticeReason: 'e2e test', uid: bik.uid, rate: 16, effectiveFrom: today, reason: 'E2E second custom' });
 const b5 = await book(dayAhead(6), '10:00', { rescheduleOf: b4.bookingId });
 const l5 = await ledger(b5.bookingId);
 check('Reschedule', 'Rescheduled lesson keeps the rate of the booking it replaces (12%, not the new 16%)', l4?.rate === 12 && l5?.rate === 12 && l5.inheritedFrom === b4.bookingId, `${l4?.rate} → ${l5?.rate}`);
@@ -150,7 +150,7 @@ check('Places', 'Re-registering with the same details does not get a new place',
 // ---------- 8. Audit ----------
 const ch = await list('commissionChanges');
 const custom = ch.find(c => c.kind === 'custom_set' && c.instructorId === i1.uid);
-check('Audit', 'Each change records previous and new rate, instructor, time, effective date, admin and reason', !!custom && custom.before?.rate === 10 && custom.after?.rate === 12 && custom.effectiveFrom === today && custom.byName && custom.reason === 'Negotiated rate' && custom.atMs > 0);
+check('Audit', 'Each change records previous and new rate, instructor, time, effective date, admin and reason', !!custom && custom.before?.rate === 10 && custom.after?.rate === 12 && custom.effectiveFrom === today && custom.byName && custom.reason?.startsWith('Negotiated rate (less than 4 weeks') && custom.atMs > 0);
 const del = await fetch(`${FS}/commissionChanges/${ch[0].id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${admin.token}` } });
 check('Audit', 'Change log cannot be deleted (admin tried)', del.status === 403);
 

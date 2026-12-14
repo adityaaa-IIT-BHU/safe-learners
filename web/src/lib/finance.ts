@@ -101,6 +101,10 @@ export interface RefundView {
   completedAt?: Date;
   financeTxId?: string | null;
   history: { at: string; status: string; by: string; note?: string }[];
+  /** The Refund Policy reason the learner picked. */
+  reasonCode?: string;
+  /** How it was paid back: bank transfer or to the original card. */
+  refundMethod?: 'bank' | 'card';
 }
 
 export const mapRefund = (id: string, d: DocumentData): RefundView => ({ id, ...d, requestedAt: toDate(d.requestedAt), decidedAt: toDate(d.decidedAt), completedAt: toDate(d.completedAt) } as RefundView);

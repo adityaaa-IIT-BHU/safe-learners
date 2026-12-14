@@ -22,8 +22,10 @@ export async function startFakeStripe(port = 12111) {
   const sessions = new Map();
   const idem = new Map();
   const requests = [];
+  const refunds = [];
+  const refunded = new Map();
   let n = 0;
-  const state = { failNext: null };
+  const state = { failNext: null, failRefund: null };
   const send = (res, status, json) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(json)); };
   const error = (res, status, message, code) => send(res, status, { error: { message, code, type: 'invalid_request_error' } });
 
@@ -65,13 +67,26 @@ export async function startFakeStripe(port = 12111) {
         s.status = 'expired';
         return send(res, 200, s);
       }
+      if (req.method === 'POST' && url.pathname === '/v1/refunds') {
+        if (state.failRefund) { const f = state.failRefund; state.failRefund = null; return error(res, 402, f, 'charge_already_refunded'); }
+        const s = [...sessions.values()].find(x => x.payment_intent && x.payment_intent === params.payment_intent);
+        if (!s) return error(res, 404, `No such payment_intent: '${params.payment_intent}'`, 'resource_missing');
+        const amount = Number(params.amount ?? s.amount_total);
+        const done = refunded.get(s.payment_intent) ?? 0;
+        if (amount + done > s.amount_total) return error(res, 400, `Refund amount ($${(amount / 100).toFixed(2)}) is greater than unrefunded amount on charge ($${((s.amount_total - done) / 100).toFixed(2)})`, 'amount_too_large');
+        refunded.set(s.payment_intent, done + amount);
+        const rf = { id: `re_test_fake${++n}`, object: 'refund', amount, currency: s.currency, payment_intent: s.payment_intent, status: 'succeeded', reason: params.reason ?? null, metadata: params.metadata ?? {} };
+        refunds.push(rf);
+        if (key) idem.set(key, rf);
+        return send(res, 200, rf);
+      }
       error(res, 404, `Unrecognized request URL (${req.method}: ${url.pathname})`);
     });
   });
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, '127.0.0.1', resolve); });
 
   return {
-    sessions, requests, state,
+    sessions, requests, state, refunds,
     /** The learner pays on Stripe's page (amountTotal: pretend Stripe charged a different amount). */
     pay(id, { amountTotal } = {}) {
       const s = sessions.get(id);

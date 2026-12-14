@@ -13,6 +13,7 @@ import { useBookings, useDoc, usePrivateProfile, useUser } from '@/lib/data';
 import { db } from '@/lib/firebase';
 import { homePath } from '@/lib/routes';
 import { InstructorCommissionCard } from './InstructorCommission';
+import { AgreementCard } from '@/components/InstructorAgreement';
 import { useAllUsers } from './Overview';
 
 export function AdminUsers() {
@@ -136,6 +137,7 @@ export function AdminUserDetail() {
         </> : null}
       </div>
       {user.role === 'instructor' && <InstructorCommissionCard uid={user.id} name={user.firstName} />}
+      {user.role === 'instructor' && <div className="mt-6"><AgreementCard uid={user.id} name={`${user.firstName} ${user.surname ?? ''}`.trim()} admin /></div>}
       {user.role === 'instructor' && <AdminBankCard uid={user.id} />}
       <Card className="mt-6">
         <CardHeader title="Bookings" />

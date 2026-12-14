@@ -9,7 +9,8 @@ import { formatDocDate } from '@shared/documents';
 import { fullName } from '@shared/domain';
 import { Badge, Button, Card, CardHeader, EmptyState, Input, Modal, Select, Textarea, cx, formatMoney } from '@/components/ui';
 import { api, errorMessage } from '@/lib/api';
-import { sydneyToday, useCommissionChanges, useCommissionLedger, useCommissionProfiles, useCommissionVersions } from '@/lib/commission';
+import { noticeDays, plusDays, sydneyToday, useCommissionChanges, useCommissionLedger, useCommissionProfiles, useCommissionVersions } from '@/lib/commission';
+import { COMMISSION_NOTICE_DAYS } from '@shared/legal';
 import { toDate } from '@/lib/data';
 import { useAllUsers } from './Overview';
 
@@ -45,24 +46,25 @@ export function CommissionManagement() {
   const [filter, setFilter] = useState<'all' | CommissionCategory>('all');
   const shown = rows.filter(r => filter === 'all' || r.r.category === filter);
 
-  const [form, setForm] = useState<{ defaultRate: string; introEnabled: boolean; introRate: string; introPlaces: string; gst: GstMode; effectiveFrom: string; reason: string } | null>(null);
+  const [form, setForm] = useState<{ defaultRate: string; introEnabled: boolean; introRate: string; introPlaces: string; gst: GstMode; effectiveFrom: string; reason: string; shortNotice: string } | null>(null);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [cancelling, setCancelling] = useState<{ id: string } | null>(null);
   const [cancelReason, setCancelReason] = useState('');
-  const startEdit = () => setForm({ defaultRate: String(current.defaultRate), introEnabled: current.introEnabled, introRate: String(current.introRate), introPlaces: String(current.introPlaces), gst: gstModeOf(current), effectiveFrom: today, reason: '' });
+  const startEdit = () => setForm({ defaultRate: String(current.defaultRate), introEnabled: current.introEnabled, introRate: String(current.introRate), introPlaces: String(current.introPlaces), gst: gstModeOf(current), effectiveFrom: plusDays(today, COMMISSION_NOTICE_DAYS), reason: '', shortNotice: '' });
   const formError = form && (!validRate(Number(form.defaultRate)) ? 'Default commission must be 0–99.99%'
     : !validRate(Number(form.introRate)) ? 'Introductory commission must be 0–99.99%'
     : !(Number.isInteger(Number(form.introPlaces)) && Number(form.introPlaces) >= 0) ? 'Places must be a whole number'
     : !form.effectiveFrom || form.effectiveFrom < today ? 'The effective date can’t be in the past'
-    : form.reason.trim().length < 3 ? 'Give a reason' : null);
+    : form.reason.trim().length < 3 ? 'Give a reason'
+    : noticeDays(today, form.effectiveFrom) < COMMISSION_NOTICE_DAYS && form.shortNotice.trim().length < 3 ? 'Explain why instructors get less than 4 weeks’ notice' : null);
 
   const save = async () => {
     if (!form) return;
     setBusy(true);
     try {
-      const r = await api.saveCommissionSettings({ defaultRate: Number(form.defaultRate), introEnabled: form.introEnabled, introRate: Number(form.introRate), introPlaces: Number(form.introPlaces), gstOnCommission: form.gst !== 'none', gstIncluded: form.gst === 'included', effectiveFrom: form.effectiveFrom, reason: form.reason.trim() });
-      toast.success(`Saved. ${form.effectiveFrom === today ? 'In force now' : `Takes effect ${formatDocDate(form.effectiveFrom)}`}${r.allocation?.allocated.length ? ` · ${r.allocation.allocated.length} introductory place(s) given` : ''}`);
+      const r = await api.saveCommissionSettings({ defaultRate: Number(form.defaultRate), introEnabled: form.introEnabled, introRate: Number(form.introRate), introPlaces: Number(form.introPlaces), gstOnCommission: form.gst !== 'none', gstIncluded: form.gst === 'included', effectiveFrom: form.effectiveFrom, reason: form.reason.trim(), ...(noticeDays(today, form.effectiveFrom) < COMMISSION_NOTICE_DAYS ? { shortNoticeReason: form.shortNotice.trim() } : {}) });
+      toast.success(`Saved. ${form.effectiveFrom === today ? 'In force now' : `Takes effect ${formatDocDate(form.effectiveFrom)}`}${r.allocation?.allocated.length ? ` · ${r.allocation.allocated.length} introductory place(s) given` : ''}${r.noticed ? ` · ${r.noticed} instructor(s) notified` : ''}`);
       setConfirm(false); setForm(null);
     } catch (err) { toast.error(errorMessage(err)); } finally { setBusy(false); }
   };
@@ -115,6 +117,8 @@ export function CommissionManagement() {
             <Select label="GST on commission" value={form.gst} onChange={e => setForm({ ...form, gst: e.target.value as GstMode })}>{(['included', 'added', 'none'] as GstMode[]).map(m => <option key={m} value={m}>{GST_MODE_LABEL[m]}</option>)}</Select>
             <Input label="Effective from" type="date" min={today} value={form.effectiveFrom} onChange={e => setForm({ ...form, effectiveFrom: e.target.value })} />
             <Textarea label="Reason (recorded)" rows={1} value={form.reason} onChange={e => setForm({ ...form, reason: e.target.value })} />
+            <p className="text-xs text-ink-500 sm:col-span-full">Instructors whose commission changes are notified in writing. Their agreement (clause 2(d)) needs 4 weeks’ notice, so the date starts 4 weeks from today.</p>
+            {noticeDays(today, form.effectiveFrom) < COMMISSION_NOTICE_DAYS && <Textarea label="Less than 4 weeks’ notice: why? (recorded, e.g. the fee is going down or instructors agreed)" rows={1} value={form.shortNotice} onChange={e => setForm({ ...form, shortNotice: e.target.value })} wrapperClassName="sm:col-span-full" />}
           </div>
           <div className="flex items-center gap-2 px-5 pb-5">
             <Button disabled={!!formError} onClick={() => setConfirm(true)}>Review and save</Button>

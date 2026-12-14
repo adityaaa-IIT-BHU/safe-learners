@@ -14,9 +14,9 @@ import { onCall, onRequest } from 'firebase-functions/v2/https';
 import { LESSON_TYPES, displayRef, fullName, walletPaidOf } from '../../shared/domain';
 import { CENT, money } from '../../shared/finance';
 import { CARD_ATTEMPTS_PER_HOUR, CARD_MAX, CARD_MIN, CARD_SESSION_MINUTES, creditPackage, type CardPurpose } from '../../shared/payments';
-import { formatDate } from '../../shared/time';
-import { APP_URL, FieldValue, Timestamp, bookingFrom, db, fail, hasPermission, logger, notify, notifyAdmins, requireAuth, userFrom, walletEntry } from './core';
-import { audit } from './finance';
+import { DEFAULT_TIMEZONE, dayKey, formatDate } from '../../shared/time';
+import { APP_URL, FieldValue, Timestamp, bookingFrom, db, fail, hasPermission, logger, notify, notifyAdmins, requireAuth, requirePermission, userFrom, walletEntry } from './core';
+import { audit, completeRefund } from './finance';
 import { checkoutParams, paymentIntentOf, sessionMismatch, stripeConfig, stripeRequest, verifySignature, type StripeConfig } from './stripeCore';
 
 const REGION = 'australia-southeast1';
@@ -247,4 +247,90 @@ export const stripeWebhook = onRequest({ region: REGION, memory: '256MiB' }, asy
     logger.error('Stripe webhook failed (Stripe will retry)', { eventId: event.id, err: String(err) });
     res.status(500).send('Temporary error');
   }
+});
+
+// ---------- Refunds to the card ----------
+// Refund Policy (14 Dec 2026): an approved refund goes back to the original payment method. Once a
+// refund is approved (the credit is already held from the wallet), finance can send it back to the
+// card(s) the learner paid with. The plan is saved first so a retry after a hiccup refunds exactly the
+// same pieces (Stripe idempotency keys per refund request and card payment): nothing is refunded twice.
+
+interface CardPiece { paymentId: string; paymentIntentId: string; amount: number }
+
+/** Card payments of this learner that can still be refunded (newest first; the one they named first). */
+async function refundableCards(uid: string, testMode: boolean, prefer: string | null) {
+  const snap = await PAYMENTS.where('uid', '==', uid).where('status', '==', 'paid').get();
+  return snap.docs
+    .map(d => ({ id: d.id, d: d.data() }))
+    .filter(x => x.d.paymentIntentId && (x.d.testMode === true) === testMode)
+    .map(x => ({ id: x.id, pi: String(x.d.paymentIntentId), remaining: money(Number(x.d.amount) - Number(x.d.refundedAmount ?? 0)), at: x.d.paidAt?.toMillis?.() ?? 0 }))
+    .filter(c => c.remaining > CENT)
+    .sort((a, b) => (a.id === prefer ? -1 : b.id === prefer ? 1 : b.at - a.at));
+}
+
+/** How much of a learner's card payments can still be refunded (shown on the refund screen). */
+export const cardRefundOptions = onCall(opts, async req => {
+  await requirePermission(req, 'finance', 'view');
+  const cfg = stripeConfig();
+  const uid = String(req.data?.customerId || '');
+  if (!cfg || !uid) return { enabled: !!cfg, total: 0, payments: [] };
+  const cards = await refundableCards(uid, cfg.testMode, null);
+  return { enabled: true, total: money(cards.reduce((a, c) => a + c.remaining, 0)), payments: cards.map(c => ({ paymentId: c.id, remaining: c.remaining })) };
+});
+
+export const refundToCard = onCall({ ...opts, timeoutSeconds: 120 }, async req => {
+  const adminUid = await requirePermission(req, 'finance', 'approve');
+  const cfg = requireStripe();
+  const id = String(req.data?.id || '');
+  const ref = db.doc(`refundRequests/${id}`);
+  const r = (await ref.get()).data();
+  if (!r) fail('Refund request not found.', 'not-found');
+  if (r.status !== 'awaiting_transfer') fail('Only approved refunds waiting to be paid can be refunded to a card.');
+  let plan = (r.cardRefundPlan ?? null) as CardPiece[] | null;
+  if (!plan) {
+    const src = typeof r.sourceTxId === 'string' ? r.sourceTxId : '';
+    const prefer = src.startsWith('credit__card_') ? src.slice('credit__card_'.length) : null;
+    const cards = await refundableCards(r.customerId, cfg.testMode, prefer);
+    const total = money(cards.reduce((a, c) => a + c.remaining, 0));
+    if (total + CENT < Number(r.amount)) fail(`Only $${total.toFixed(2)} of this learner’s card payments can still be refunded. Pay this refund by bank transfer instead.`);
+    plan = [];
+    let left = money(Number(r.amount));
+    for (const c of cards) {
+      if (left <= CENT) break;
+      const amount = money(Math.min(left, c.remaining));
+      plan.push({ paymentId: c.id, paymentIntentId: c.pi, amount });
+      left = money(left - amount);
+    }
+    await ref.update({ cardRefundPlan: plan });
+  }
+  const done: { paymentId: string; refundId: string; amount: number; status: string }[] = [];
+  for (const p of plan) {
+    let rf: any;
+    try {
+      rf = await stripeRequest(cfg, 'POST', 'refunds', {
+        payment_intent: p.paymentIntentId, amount: Math.round(p.amount * 100), reason: 'requested_by_customer',
+        metadata: { app: 'safelearners', refundRequestId: id, paymentId: p.paymentId },
+      }, `sl-refund-${id}-${p.paymentId}`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      logger.error('Stripe refund failed', { refundRequestId: id, paymentId: p.paymentId, msg });
+      await audit({ action: 'card_refund_failed', record: `refundRequests/${id}`, gatewayReference: p.paymentIntentId, error: msg.slice(0, 300) });
+      fail(`Stripe couldn’t refund the card payment: ${msg}. ${done.length ? 'Part of it was already refunded; try again to finish (nothing is refunded twice).' : 'Nothing was refunded; you can try again or pay by bank transfer.'}`);
+    }
+    if (rf.status === 'failed' || rf.status === 'canceled') fail(`Stripe reports the card refund as ${rf.status}. Pay this refund by bank transfer instead.`);
+    done.push({ paymentId: p.paymentId, refundId: rf.id, amount: p.amount, status: rf.status });
+    const pRef = PAYMENTS.doc(p.paymentId);
+    await db.runTransaction(async tx => {
+      const cp = (await tx.get(pRef)).data();
+      if (!cp || (cp.refunds ?? []).some((x: { refundId: string }) => x.refundId === rf.id)) return;
+      tx.update(pRef, {
+        refundedAmount: money(Number(cp.refundedAmount ?? 0) + p.amount),
+        refunds: FieldValue.arrayUnion({ refundRequestId: id, refundNumber: r.number ?? null, refundId: rf.id, amount: p.amount, at: new Date().toISOString() }),
+        history: FieldValue.arrayUnion(step('refunded', `$${p.amount.toFixed(2)} refunded to the card (refund ${r.number ?? id})`, adminUid)),
+      });
+    });
+  }
+  const reference = done.map(d => d.refundId).join(', ');
+  await completeRefund(id, adminUid, { reference, date: dayKey(new Date(), DEFAULT_TIMEZONE), method: 'card', extra: { cardRefunds: done } });
+  return { ok: true, refunds: done };
 });

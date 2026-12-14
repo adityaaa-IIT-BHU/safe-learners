@@ -7,7 +7,8 @@ import { CATEGORY_LABEL, COUNTED, pct, resolveCommission, upcomingChange, validR
 import { formatDocDate } from '@shared/documents';
 import { Button, Card, CardHeader, Input, Modal, Textarea, formatMoney } from '@/components/ui';
 import { api, errorMessage } from '@/lib/api';
-import { sydneyToday, useCommissionChanges, useCommissionLedger, useCommissionProfile, useCommissionVersions } from '@/lib/commission';
+import { noticeDays, plusDays, sydneyToday, useCommissionChanges, useCommissionLedger, useCommissionProfile, useCommissionVersions } from '@/lib/commission';
+import { COMMISSION_NOTICE_DAYS } from '@shared/legal';
 import { CategoryBadge, ChangeRow } from './CommissionManagement';
 
 export function InstructorCommissionCard({ uid, name }: { uid: string; name: string }) {
@@ -24,19 +25,20 @@ export function InstructorCommissionCard({ uid, name }: { uid: string; name: str
   const counted = ledger.filter(l => COUNTED.includes(l.status));
   const [mode, setMode] = useState<'set' | 'remove' | null>(null);
   const [rate, setRate] = useState('');
-  const [from, setFrom] = useState(today);
+  const [from, setFrom] = useState(() => plusDays(today, COMMISSION_NOTICE_DAYS));
   const [reason, setReason] = useState('');
+  const [shortNotice, setShortNotice] = useState('');
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
-  const error = mode === 'set' && !validRate(Number(rate)) ? 'Enter a percentage from 0 to 99.99' : !from || from < today ? 'The date can’t be in the past' : reason.trim().length < 3 ? 'Give a reason' : null;
+  const error = mode === 'set' && !validRate(Number(rate)) ? 'Enter a percentage from 0 to 99.99' : !from || from < today ? 'The date can’t be in the past' : reason.trim().length < 3 ? 'Give a reason' : noticeDays(today, from) < COMMISSION_NOTICE_DAYS && shortNotice.trim().length < 3 ? 'Explain why they get less than 4 weeks’ notice' : null;
   const after = mode ? resolveCommission({ ...input, custom: [...(profile?.custom ?? []), { id: 'preview', rate: mode === 'remove' ? null : Number(rate), effectiveFrom: from, createdMs: Date.now() }] }, from) : null;
 
   const save = async () => {
     setBusy(true);
     try {
-      await api.setInstructorCommission({ uid, rate: mode === 'remove' ? null : Number(rate), effectiveFrom: from, reason: reason.trim() });
+      await api.setInstructorCommission({ uid, rate: mode === 'remove' ? null : Number(rate), effectiveFrom: from, reason: reason.trim(), ...(noticeDays(today, from) < COMMISSION_NOTICE_DAYS ? { shortNoticeReason: shortNotice.trim() } : {}) });
       toast.success(mode === 'remove' ? 'Custom rate removed' : 'Custom rate saved');
-      setConfirm(false); setMode(null); setRate(''); setReason(''); setFrom(today);
+      setConfirm(false); setMode(null); setRate(''); setReason(''); setShortNotice(''); setFrom(plusDays(today, COMMISSION_NOTICE_DAYS));
     } catch (err) { toast.error(errorMessage(err)); } finally { setBusy(false); }
   };
 
@@ -65,6 +67,7 @@ export function InstructorCommissionCard({ uid, name }: { uid: string; name: str
           {mode === 'set' && <Input label="Custom commission (%)" type="number" step="0.01" min={0} max={99.99} value={rate} onChange={e => setRate(e.target.value)} />}
           <Input label="Effective from" type="date" min={today} value={from} onChange={e => setFrom(e.target.value)} />
           <Textarea label="Reason (recorded)" rows={1} value={reason} onChange={e => setReason(e.target.value)} />
+          {noticeDays(today, from) < COMMISSION_NOTICE_DAYS && <Textarea label={'Less than 4 weeks’ notice: why? (recorded, e.g. the fee is going down or instructors agreed)'} rows={1} value={shortNotice} onChange={e => setShortNotice(e.target.value)} />}
           <div className="flex items-center gap-2 sm:col-span-3">
             <Button size="sm" disabled={!!error} onClick={() => setConfirm(true)}>Review and save</Button>
             <Button size="sm" variant="ghost" onClick={() => setMode(null)}>Cancel</Button>

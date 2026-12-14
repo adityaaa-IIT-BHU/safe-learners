@@ -109,7 +109,7 @@ await setPassword(legacy.localId);
 const lg = await fresh('legacy.admin@test.local');
 const la = await getDoc(`adminAccounts/${legacy.localId}`);
 check('Migration', 'An admin from the old configuration becomes a Client Main Admin (not Super Admin)', claimsOf(lg.token).admin === true && claimsOf(lg.token).sa !== true && la?.roleId === 'client_main_admin' && la.status === 'active');
-check('Migration', 'Client Main Admin has no commission access by default', !la.perms.commission && (await call('setInstructorCommission', lg.token, { uid: bik.uid, rate: 10, effectiveFrom: '2099-01-01', reason: 'x test' })).error);
+check('Migration', 'Client Main Admin has no commission access by default', !la.perms.commission && (await call('setInstructorCommission', lg.token, { shortNoticeReason: 'e2e test', uid: bik.uid, rate: 10, effectiveFrom: '2099-01-01', reason: 'x test' })).error);
 
 // ---------- 9. Audit and login history ----------
 await call('recordAdminLogin', ca.token, {});

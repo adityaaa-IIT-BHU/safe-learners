@@ -5,6 +5,7 @@ import { Toaster } from 'sonner';
 import type { Role } from '@shared/domain';
 import { AuthProvider, useAuth } from '@/auth/AuthProvider';
 import { TwoStepSetup } from '@/components/TwoStep';
+import { AGREEMENT_VERSION } from '@shared/legal';
 import { AppShell } from '@/components/AppShell';
 import { PageLoader } from '@/components/ui';
 import { homePath } from '@/lib/routes';
@@ -26,6 +27,9 @@ const InstructorProfile = page(() => import('@/pages/public/InstructorProfile'),
 const Support = page(() => import('@/pages/public/Support'), 'Support');
 const Terms = page(() => import('@/pages/public/Legal'), 'Terms');
 const Privacy = page(() => import('@/pages/public/Legal'), 'Privacy');
+const SignAgreement = page(() => import('@/components/InstructorAgreement'), 'SignAgreement');
+const RefundPolicy = page(() => import('@/pages/public/Legal'), 'RefundPolicy');
+const InstructorAgreementPage = page(() => import('@/pages/public/Legal'), 'InstructorAgreement');
 const NotFound = page(() => import('@/pages/public/NotFound'), 'NotFound');
 
 // Learner
@@ -76,7 +80,7 @@ const Security = page(() => import('@/pages/cybria/Security'), 'Security');
 const CommissionManagement = page(() => import('@/pages/admin/CommissionManagement'), 'CommissionManagement');
 
 function RequireRole({ role, children }: { role: Role; children: ReactNode }) {
-  const { user, profile, isAdmin, loading, twoStep } = useAuth();
+  const { user, profile, isAdmin, loading, twoStep, readOnly } = useAuth();
   const location = useLocation();
   if (loading) return <PageLoader />;
   if (!user) return <Navigate to={`/login?next=${encodeURIComponent(location.pathname + location.search)}`} replace />;
@@ -85,6 +89,8 @@ function RequireRole({ role, children }: { role: Role; children: ReactNode }) {
   if (role === 'admin') return isAdmin ? <>{children}</> : <Navigate to={profile && profile.role !== 'admin' ? homePath(profile.role) : '/'} replace />;
   if (!profile) return <PageLoader />;
   if (profile.role !== role) return <Navigate to={homePath(profile.role)} replace />;
+  // Instructors sign the Independent Contractor Agreement before using the portal (admins viewing as them aren't asked).
+  if (role === 'instructor' && !readOnly && profile.agreementVersion !== AGREEMENT_VERSION) return <SignAgreement />;
   return <>{children}</>;
 }
 
@@ -119,6 +125,8 @@ export default function App() {
             <Route path="/support" element={<Support audience="learner" />} />
             <Route path="/terms" element={<Terms />} />
             <Route path="/privacy" element={<Privacy />} />
+            <Route path="/refund-policy" element={<RefundPolicy />} />
+            <Route path="/instructor-agreement" element={<InstructorAgreementPage />} />
             <Route path="/app" element={<AppRedirect />} />
 
             <Route path="/learner" element={<RequireRole role="learner"><AppShell role="learner" /></RequireRole>}>

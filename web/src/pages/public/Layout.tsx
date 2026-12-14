@@ -50,11 +50,11 @@ export function Footer() {
         <div>
           <p className="text-sm font-bold">Contact</p>
           <a href={`mailto:${SUPPORT_EMAIL}`} className="mt-3 block text-sm text-ink-500 hover:text-ink-900 dark:hover:text-white">{SUPPORT_EMAIL}</a>
-          <p className="mt-2 text-sm text-ink-500">Safe Learners Australia · ABN 74 679 772 840</p>
+          <p className="mt-2 text-sm text-ink-500">AM &amp; BN Group Pty Ltd trading as Safe Learners Driver Education · ABN 74 679 772 840</p>
         </div>
       </div>
       <div className="border-t border-ink-200/60 py-5 text-center text-xs text-ink-400 dark:border-ink-800">
-        © {new Date().getFullYear()} Safe Learners Australia · <Link to="/terms" className="underline hover:text-ink-700">Terms of use</Link> · <Link to="/privacy" className="underline hover:text-ink-700">Privacy policy</Link>
+        © {new Date().getFullYear()} AM & BN Group Pty Ltd trading as Safe Learners Driver Education · <Link to="/terms" className="underline hover:text-ink-700">Terms of use</Link> · <Link to="/privacy" className="underline hover:text-ink-700">Privacy policy</Link> · <Link to="/refund-policy" className="underline hover:text-ink-700">Refund policy</Link>
       </div>
     </footer>
   );

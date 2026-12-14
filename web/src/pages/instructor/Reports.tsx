@@ -1,12 +1,19 @@
 import { useInstructorCommission } from '@/lib/commission';
-import { Table2, ChartColumn } from 'lucide-react';
+import { Table2, ChartColumn, FileDown } from 'lucide-react';
+import { doc } from 'firebase/firestore';
+import { toast } from 'sonner';
+import { useCommissionLedger, sydneyToday } from '@/lib/commission';
+import { useDoc } from '@/lib/data';
+import { db } from '@/lib/firebase';
+import { errorMessage } from '@/lib/api';
+import { downloadPeriodStatement } from '@/lib/payouts';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { displayRef, type Booking } from '@shared/domain';
 import { DEFAULT_TIMEZONE, formatDate, toZoned } from '@shared/time';
 import { useAuth, useProfile } from '@/auth/AuthProvider';
 import { lessonLabel } from '@/components/booking';
-import { Button, Card, CardHeader, EmptyState, PageHeader, Stat, cx, formatMoney } from '@/components/ui';
+import { Button, Card, CardHeader, EmptyState, PageHeader, Segmented, Select, Stat, cx, formatMoney } from '@/components/ui';
 import { useBookings } from '@/lib/data';
 
 // Validated single-series bar colour (passes contrast/lightness on both light and dark surfaces).
@@ -91,6 +98,8 @@ export function Reports() {
         </div>
       </Card>
 
+      <Statements />
+
       <Card className="mt-6">
         <CardHeader title="Recent completed lessons" />
         {r.recentCompleted.length === 0 ? <EmptyState title="No completed lessons yet" body="Earnings appear here after each lesson finishes." /> : (
@@ -163,5 +172,68 @@ function MonthlyBars({ months }: { months: { key: string; label: string; long: s
         {months.map(m => <span key={m.key} className="flex-1 text-center text-xs font-medium text-ink-500">{m.label}</span>)}
       </div>
     </div>
+  );
+}
+
+type PeriodKind = 'Monthly' | 'Quarterly' | 'Annual';
+const pad = (n: number) => String(n).padStart(2, '0');
+const lastDay = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).getUTCDate();
+const monthName = (y: number, m: number) => new Date(Date.UTC(y, m - 1, 15)).toLocaleDateString('en-AU', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+
+/** The periods an instructor can download (newest first): 12 months, 8 quarters, 3 financial years. */
+export function statementPeriods(kind: PeriodKind, today: string): { label: string; from: string; to: string }[] {
+  const [y, m] = today.split('-').map(Number);
+  if (kind === 'Monthly') return Array.from({ length: 12 }, (_, i) => {
+    let yy = y, mm = m - i;
+    while (mm < 1) { mm += 12; yy -= 1; }
+    return { label: monthName(yy, mm), from: `${yy}-${pad(mm)}-01`, to: `${yy}-${pad(mm)}-${pad(lastDay(yy, mm))}` };
+  });
+  if (kind === 'Quarterly') {
+    // Australian BAS quarters: Jul–Sep, Oct–Dec, Jan–Mar, Apr–Jun.
+    const q0 = Math.floor((m - 1) / 3);
+    return Array.from({ length: 8 }, (_, i) => {
+      let q = q0 - i, yy = y;
+      while (q < 0) { q += 4; yy -= 1; }
+      const sm = q * 3 + 1, em = sm + 2;
+      return { label: `${monthName(yy, sm).split(' ')[0].slice(0, 3)}–${monthName(yy, em).split(' ')[0].slice(0, 3)} ${yy}`, from: `${yy}-${pad(sm)}-01`, to: `${yy}-${pad(em)}-${pad(lastDay(yy, em))}` };
+    });
+  }
+  const fy = m >= 7 ? y : y - 1;
+  return Array.from({ length: 3 }, (_, i) => ({ label: `Financial year ${fy - i}/${String(fy - i + 1).slice(2)}`, from: `${fy - i}-07-01`, to: `${fy - i + 1}-06-30` }));
+}
+
+/** Monthly, quarterly and annual statements (Independent Contractor Agreement, clause 2(c)). */
+function Statements() {
+  const me = useProfile();
+  const { uid } = useAuth();
+  const { data: ledger } = useCommissionLedger(uid);
+  const { data: banking } = useDoc(uid ? doc(db, 'users', uid, 'private', 'banking') : null, (_, d) => d as { billing?: { businessName?: string; abn?: string } });
+  const [kind, setKind] = useState<PeriodKind>('Monthly');
+  const today = sydneyToday();
+  const periods = useMemo(() => statementPeriods(kind, today), [kind, today]);
+  const [pick, setPick] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const p = periods[Math.min(pick, periods.length - 1)];
+  // Lessons that have happened (and kept late-cancellation fees); cancelled ones are left out.
+  const lines = ledger.filter(l => l.lessonDay >= p.from && l.lessonDay <= p.to && (l.status === 'completed' || l.status === 'late_fee' || (l.status === 'booked' && l.lessonDay < today)));
+  const net = lines.reduce((a, l) => a + l.earnings, 0);
+  return (
+    <Card className="mt-6">
+      <CardHeader title="Statements" subtitle="Monthly, quarterly (BAS quarters) and annual (1 July – 30 June) statements of your lessons, commission and earnings." />
+      <div className="flex flex-wrap items-end gap-4 p-5">
+        <Segmented value={kind} onChange={v => { setKind(v); setPick(0); }} className="[&_button]:text-center"
+          options={[{ value: 'Monthly', label: 'Month' }, { value: 'Quarterly', label: 'Quarter' }, { value: 'Annual', label: 'Financial year' }]} />
+        <Select label="Period" value={String(pick)} onChange={e => setPick(Number(e.target.value))} wrapperClassName="w-60">
+          {periods.map((x, i) => <option key={x.from} value={i}>{x.label}</option>)}
+        </Select>
+        <p className="text-sm text-ink-500">{lines.length} lesson{lines.length === 1 ? '' : 's'} · {formatMoney(net)} earned</p>
+        <Button icon={<FileDown className="size-4" />} loading={busy} onClick={async () => {
+          setBusy(true);
+          try {
+            await downloadPeriodStatement({ kind, label: p.label, from: p.from, to: p.to, instructorName: `${me.firstName} ${me.surname ?? ''}`.trim(), billingName: banking?.billing?.businessName ?? null, billingAbn: banking?.billing?.abn ?? null, lines });
+          } catch (err) { toast.error(errorMessage(err)); } finally { setBusy(false); }
+        }}>Download statement (PDF)</Button>
+      </div>
+    </Card>
   );
 }

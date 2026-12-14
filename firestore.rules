@@ -96,14 +96,14 @@ service cloud.firestore {
         // Client admins may edit contact details but not these server-only records (commission and
         // document eligibility have their own audited functions); Cybria Super Admin is not limited.
         allow create: if isSuper()
-          || (canUser(uid, 'e') && !(doc in ['commission', 'compliance']) && !request.resource.data.keys().hasAny(['verification', 'verificationHistory', 'legacy']))
-          || (isSelf(uid) && !(doc in ['banking', 'commission', 'compliance']) && !request.resource.data.keys().hasAny(['verification', 'verificationHistory', 'legacy']));
+          || (canUser(uid, 'e') && !(doc in ['commission', 'compliance', 'agreement']) && !request.resource.data.keys().hasAny(['verification', 'verificationHistory', 'legacy']))
+          || (isSelf(uid) && !(doc in ['banking', 'commission', 'compliance', 'agreement']) && !request.resource.data.keys().hasAny(['verification', 'verificationHistory', 'legacy']));
         allow update: if isSuper()
-          || (canUser(uid, 'e') && !(doc in ['commission', 'compliance']) && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['verification', 'verificationHistory', 'legacy']))
-          || (isSelf(uid) && !(doc in ['banking', 'commission', 'compliance']) && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['verification', 'verificationHistory', 'legacy']));
+          || (canUser(uid, 'e') && !(doc in ['commission', 'compliance', 'agreement']) && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['verification', 'verificationHistory', 'legacy']))
+          || (isSelf(uid) && !(doc in ['banking', 'commission', 'compliance', 'agreement']) && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['verification', 'verificationHistory', 'legacy']));
         allow delete: if isSuper()
-          || (canUser(uid, 'd') && !(doc in ['profile', 'commission', 'compliance']))
-          || (isSelf(uid) && !(doc in ['banking', 'profile', 'commission', 'compliance']));
+          || (canUser(uid, 'd') && !(doc in ['profile', 'commission', 'compliance', 'agreement']))
+          || (isSelf(uid) && !(doc in ['banking', 'profile', 'commission', 'compliance', 'agreement']));
       }
 
       // Payout details: bank account can't be changed by the instructor once saved (security);
@@ -199,6 +199,11 @@ service cloud.firestore {
     match /invoices/{id} {
       allow read: if can('invoices', 'v') || can('finance', 'v') || (signedIn() && resource.data.learnerId == request.auth.uid);
     }
+    // Signed Independent Contractor Agreements (one per instructor and version). Server writes only.
+    match /instructorAgreements/{id} {
+      allow read: if signedIn() && (resource.data.uid == request.auth.uid || can('instructors', 'v'));
+    }
+
     match /refundRequests/{id} {
       allow read: if can('finance', 'v') || (signedIn() && resource.data.customerId == request.auth.uid);
     }

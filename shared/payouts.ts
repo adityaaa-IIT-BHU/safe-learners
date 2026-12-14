@@ -91,4 +91,4 @@ export function totalsOf(lines: PayoutLine[]): PayoutTotals {
 }
 
 /** Business details printed on the documents. */
-export const SELLER = { name: 'Safe Learners Australia', abn: '74 679 772 840', email: 'info@safelearners.com.au' };
+export const SELLER = { brand: 'Safe Learners', name: 'AM & BN Group Pty Ltd t/as Safe Learners Driver Education', abn: '74 679 772 840', email: 'info@safelearners.com.au' };

@@ -31,6 +31,7 @@ import {
   type LineAmountTypes,
 } from '../../shared/finance';
 import { dayKey } from '../../shared/time';
+import { isRefundReason, refundReasonLabel, type RefundReasonCode } from '../../shared/legal';
 import { FieldValue, Timestamp, db, fail, logger, notify, notifyAdmins, requireAuth, toDate, userFrom, walletEntry, requirePermission, hasPermission } from './core';
 import { refundGateway } from './gateway';
 import { queueJob } from './xero';
@@ -665,6 +666,8 @@ export interface RefundDoc {
   completedAt?: Timestamp;
   financeTxId?: string;
   history: { at: string; status: string; by: string; note?: string }[];
+  reasonCode?: RefundReasonCode;
+  refundMethod?: 'bank' | 'card';
 }
 
 async function awaitingAmounts(customerId: string, tx?: Transaction): Promise<number[]> {
@@ -678,7 +681,10 @@ export const requestRefund = onCall(opts, async req => {
   const isAdmin = await hasPermission(req, 'finance', 'create');
   const customerId = isAdmin && req.data?.customerId ? String(req.data.customerId) : uid;
   const amount = money(Number(req.data?.amount));
-  const reason = String(req.data?.reason || '').trim().slice(0, 1000);
+  const reasonCode: RefundReasonCode = isRefundReason(req.data?.reasonCode) ? req.data.reasonCode : 'other';
+  const details = String(req.data?.reason || '').trim().slice(0, 1000);
+  // The policy reason they picked, plus their own words ("Something else" needs the words).
+  const reason = reasonCode === 'other' ? details : `${refundReasonLabel(reasonCode)}${details ? `. ${details}` : ''}`;
   const sourceTxId = req.data?.sourceTxId ? String(req.data.sourceTxId) : null;
   const invoiceId = req.data?.invoiceId ? String(req.data.invoiceId) : null;
   if (!(amount > 0)) fail('Enter the amount you’d like refunded.', 'invalid-argument');
@@ -704,7 +710,7 @@ export const requestRefund = onCall(opts, async req => {
     }
     const doc: RefundDoc = {
       number, customerId, customerName: fullName(learner), customerEmail: (learner.email ?? '').toLowerCase() || null,
-      amount, reason, sourceTxId, paymentReference, invoiceId, invoiceNumber, status: 'awaiting_approval',
+      amount, reason, reasonCode, sourceTxId, paymentReference, invoiceId, invoiceNumber, status: 'awaiting_approval',
       requestedBy: uid, requestedAt: Timestamp.now(),
       history: [{ at: new Date().toISOString(), status: 'awaiting_approval', by: uid, note: isAdmin && uid !== customerId ? 'Raised by an admin' : 'Requested by the learner' }],
     };
@@ -750,7 +756,7 @@ export const decideRefund = onCall(opts, async req => {
   await notify(r.customerId, {
     type: 'refund',
     title: approve ? `Refund ${r.number} approved` : `Refund ${r.number} not approved`,
-    body: approve ? `$${r.amount.toFixed(2)} will be sent to you by bank transfer. We’ll let you know once it’s paid.` : `Reason: ${note}`,
+    body: approve ? `$${r.amount.toFixed(2)} will be returned to your original payment method (card payments go back to the card; other payments by bank transfer). We’ll let you know once it’s on its way.` : `Reason: ${note}`,
     link: '/learner/wallet',
   });
   return { ok: true };
@@ -765,6 +771,18 @@ export const confirmRefundTransfer = onCall(opts, async req => {
   const transferDate = String(req.data?.transferDate || '');
   if (!transferReference) fail('Enter the bank transfer reference.', 'invalid-argument');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(transferDate) || transferDate > today()) fail('Enter the date the transfer was made (not in the future).', 'invalid-argument');
+  await completeRefund(id, adminUid, { reference: transferReference, date: transferDate, method: 'bank' });
+  return { ok: true };
+});
+
+/**
+ * Completes an approved refund once the money has gone back to the learner (bank transfer, or the
+ * card refunds Stripe has made): uses up the learner's recorded credit, queues the Xero entry and
+ * tells the learner. Used by confirmRefundTransfer and refundToCard.
+ */
+export async function completeRefund(id: string, adminUid: string, pay: { reference: string; date: string; method: 'bank' | 'card'; extra?: Record<string, unknown> }) {
+  const { reference, date, method } = pay;
+  const how = method === 'card' ? 'refunded to the original card' : 'paid by bank transfer';
   const { active } = await accountingSettings();
   const ref = REFUNDS.doc(id);
   const finId = `refund__${id}`;
@@ -773,7 +791,7 @@ export const confirmRefundTransfer = onCall(opts, async req => {
   const r = await db.runTransaction(async tx => {
     const r = (await tx.get(ref)).data() as RefundDoc | undefined;
     if (!r) fail('Refund request not found.', 'not-found');
-    if (r.status !== 'awaiting_transfer') fail(r.status === 'completed' ? 'This refund is already completed.' : 'Only approved refunds awaiting transfer can be confirmed.');
+    if (r.status !== 'awaiting_transfer') fail(r.status === 'completed' ? 'This refund is already completed.' : 'Only approved refunds awaiting payment can be completed.');
     const sources = active ? await readSources(tx, r.customerId) : [];
     const at = new Date().toISOString();
     if (active) {
@@ -784,21 +802,24 @@ export const confirmRefundTransfer = onCall(opts, async req => {
       }
       tx.create(TX.doc(finId), ledgerDoc({
         type: 'refund', customerId: r.customerId, amount: r.amount, source: 'refund', createdBy: adminUid,
-        description: `Refund ${r.number} paid by bank transfer (${transferReference})`, relatedId: id, reference: transferReference,
-        extra: { pieces: plan.pieces.map(p => ({ ...p, done: false })), transferDate, ...(plan.shortfall > 0 ? { syncStatus: 'attention', lastError: `Recorded credit is $${plan.shortfall.toFixed(2)} short of this refund; check the customer's credit before syncing.` } : {}) },
+        description: `Refund ${r.number} ${how} (${reference})`, relatedId: id, reference,
+        extra: { pieces: plan.pieces.map(p => ({ ...p, done: false })), transferDate: date, paymentMethod: method, ...(plan.shortfall > 0 ? { syncStatus: 'attention', lastError: `Recorded credit is $${plan.shortfall.toFixed(2)} short of this refund; check the customer's credit before syncing.` } : {}) },
       }));
     }
     tx.update(ref, {
-      status: 'completed', transferReference, transferDate, completedBy: adminUid, completedAt: Timestamp.now(), financeTxId: active ? finId : null,
-      history: FieldValue.arrayUnion({ at, status: 'processing', by: adminUid, note: `Transfer ${transferReference} on ${transferDate}` }, { at, status: 'completed', by: adminUid }),
+      status: 'completed', transferReference: reference, transferDate: date, refundMethod: method, completedBy: adminUid, completedAt: Timestamp.now(), financeTxId: active ? finId : null,
+      ...(pay.extra ?? {}),
+      history: FieldValue.arrayUnion({ at, status: 'processing', by: adminUid, note: method === 'card' ? `Refunded to card (${reference})` : `Transfer ${reference} on ${date}` }, { at, status: 'completed', by: adminUid }),
     });
-    audit({ action: 'refund_completed', record: `refundRequests/${id}`, previousStatus: r.status, newStatus: 'completed', manual: true, by: adminUid, gatewayReference: transferReference, detail: `${r.amount.toFixed(2)} paid ${transferDate}` }, tx);
+    audit({ action: 'refund_completed', record: `refundRequests/${id}`, previousStatus: r.status, newStatus: 'completed', manual: true, by: adminUid, gatewayReference: reference, detail: `${r.amount.toFixed(2)} ${how} ${date}` }, tx);
     return r;
   });
   if (active) await queueLedger([finId]);
-  await notify(r.customerId, { type: 'refund', title: `Refund ${r.number} paid`, body: `$${r.amount.toFixed(2)} was sent to you by bank transfer (reference ${transferReference}).`, link: '/learner/wallet' });
-  return { ok: true };
-});
+  await notify(r.customerId, method === 'card'
+    ? { type: 'refund', title: `Refund ${r.number} on its way`, body: `$${r.amount.toFixed(2)} has been refunded to the card you paid with. It usually appears within 5–10 business days, depending on your bank.`, link: '/learner/wallet' }
+    : { type: 'refund', title: `Refund ${r.number} paid`, body: `$${r.amount.toFixed(2)} was sent to you by bank transfer (reference ${reference}).`, link: '/learner/wallet' });
+  return r;
+}
 
 /** An approved refund that can't be paid: the held credit goes back to the wallet. */
 export const cancelApprovedRefund = onCall(opts, async req => {

@@ -1,4 +1,5 @@
 import { FirebaseError } from 'firebase/app';
+import type { AgreementRecord } from '@shared/legal';
 import { httpsCallable } from 'firebase/functions';
 import type { DrivingExperience, LessonType, PlaceInput, ServiceArea, VerificationStepKey } from '@shared/domain';
 
@@ -160,8 +161,12 @@ export const api = {
   cardPaymentSettings: callable<Record<string, never>, { enabled: boolean; testMode: boolean; webhook: boolean }>('cardPaymentSettings'),
   createCardCheckout: callable<{ purpose: 'wallet_topup'; packageId: string } | { purpose: 'lesson_balance'; bookingId: string }, { url: string; paymentId: string }>('createCardCheckout'),
   confirmCardPayment: callable<{ paymentId: string; cancel?: boolean }, CardPaymentResult>('confirmCardPayment'),
-  requestRefund: callable<{ amount: number; reason: string; sourceTxId?: string; invoiceId?: string; customerId?: string }, { id: string; number: string }>('requestRefund'),
+  requestRefund: callable<{ amount: number; reason: string; reasonCode?: string; sourceTxId?: string; invoiceId?: string; customerId?: string }, { id: string; number: string }>('requestRefund'),
   decideRefund: callable<{ id: string; approve: boolean; reason?: string }, { ok: true }>('decideRefund'),
+  cardRefundOptions: callable<{ customerId: string }, { enabled: boolean; total: number; payments: { paymentId: string; remaining: number }[] }>('cardRefundOptions'),
+  refundToCard: callable<{ id: string }, { ok: true; refunds: { paymentId: string; refundId: string; amount: number; status: string }[] }>('refundToCard'),
+  agreementDetails: callable<Record<string, never>, { version: string; commission: string; signed: AgreementRecord | null; current: boolean }>('agreementDetails'),
+  acceptInstructorAgreement: callable<{ version: string; agree: boolean; contractorName: string; contractorAddress: string; abn?: string; noAbnDeclaration?: boolean; signatureName: string; signerTitle?: string }, { ok: true; signed: AgreementRecord }>('acceptInstructorAgreement'),
   confirmRefundTransfer: callable<{ id: string; transferReference: string; transferDate: string }, { ok: true }>('confirmRefundTransfer'),
   cancelApprovedRefund: callable<{ id: string; reason: string }, { ok: true }>('cancelApprovedRefund'),
   xeroConnectUrl: callable<Record<string, never>, { url: string }>('xeroConnectUrl'),
@@ -196,8 +201,8 @@ export const api = {
   documentUsage: callable<Record<string, never>, { pages: number; estimatedUsd: number; queued: number; waiting: number; failed: number }>('documentUsage'),
 
   // Commission
-  saveCommissionSettings: callable<{ defaultRate: number; introEnabled: boolean; introRate: number; introPlaces: number; gstOnCommission?: boolean; gstIncluded?: boolean; effectiveFrom: string; reason: string }, { ok: true; allocation: { allocated: string[]; excluded: string[]; remaining: number } | null }>('saveCommissionSettings'),
-  setInstructorCommission: callable<{ uid: string; rate: number | null; effectiveFrom: string; reason: string }, { ok: true; effective: { rate: number; category: string; effectiveFrom: string } }>('setInstructorCommission'),
+  saveCommissionSettings: callable<{ defaultRate: number; introEnabled: boolean; introRate: number; introPlaces: number; gstOnCommission?: boolean; gstIncluded?: boolean; effectiveFrom: string; reason: string; shortNoticeReason?: string }, { ok: true; noticed?: number; allocation: { allocated: string[]; excluded: string[]; remaining: number } | null }>('saveCommissionSettings'),
+  setInstructorCommission: callable<{ uid: string; rate: number | null; effectiveFrom: string; reason: string; shortNoticeReason?: string }, { ok: true; noticed?: number; effective: { rate: number; category: string; effectiveFrom: string } }>('setInstructorCommission'),
   cancelScheduledCommission: callable<{ id: string; uid?: string; reason: string }, { ok: true }>('cancelScheduledCommission'),
   allocateIntroNow: callable<Record<string, never>, { allocated: string[]; excluded: string[]; remaining: number; places: number }>('allocateIntroNow'),
 

@@ -26,7 +26,8 @@ import {
 } from '../../shared/commission';
 import { fullName, type Booking } from '../../shared/domain';
 import { DEFAULT_TIMEZONE, dayKey } from '../../shared/time';
-import { FieldValue, auth, bookingFrom, db, fail, logger, userFrom, requirePermission } from './core';
+import { COMMISSION_NOTICE_DAYS, commissionClauseText } from '../../shared/legal';
+import { FieldValue, auth, bookingFrom, db, fail, logger, notify, userFrom, requirePermission } from './core';
 
 const REGION = 'australia-southeast1';
 const opts = { region: REGION, cors: true };
@@ -74,6 +75,37 @@ export async function refreshSummary(uid: string, versions?: CommissionVersion[]
     introPlace: p.intro?.status === 'allocated' ? p.intro.place ?? null : null,
     asOf: day, updatedAt: FieldValue.serverTimestamp(),
   });
+}
+
+// ---------- Written notice of changes (Independent Contractor Agreement, clause 2(d)) ----------
+
+const longDate = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString('en-AU', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+const daysUntil = (day: string) => Math.round((Date.parse(`${day}T00:00:00Z`) - Date.parse(`${today()}T00:00:00Z`)) / 86_400_000);
+const clause = (c: ResolvedCommission) => commissionClauseText(c.rate, c.gst, c.gstIncluded);
+
+/** Tells each instructor whose commission changes on that day, in writing (in-app, and email when set up). */
+async function noticeOfChange(changes: { uid: string; before: ResolvedCommission; after: ResolvedCommission }[], effectiveFrom: string) {
+  let sent = 0;
+  for (const c of changes) {
+    if (clause(c.before) === clause(c.after)) continue;
+    await notify(c.uid, {
+      type: 'commission',
+      title: `Commission change from ${longDate(effectiveFrom)}`,
+      body: `Your Safe Learners commission will change from ${clause(c.before)} to ${clause(c.after)} for lessons confirmed on or after ${longDate(effectiveFrom)}. Lessons already confirmed keep their rate. This is your written notice under clause 2(d) of your Independent Contractor Agreement.`,
+      link: '/instructor/pricing',
+    });
+    sent++;
+  }
+  return sent;
+}
+
+/** Fewer than 4 weeks' notice: the admin must say why (e.g. the instructor agreed, or the fee goes down). */
+function noticeCheck(effectiveFrom: string, shortNoticeReason: unknown) {
+  const days = daysUntil(effectiveFrom);
+  if (days >= COMMISSION_NOTICE_DAYS) return null;
+  const why = String(shortNoticeReason ?? '').trim().slice(0, 300);
+  if (why.length < 3) fail(`Instructors must get ${COMMISSION_NOTICE_DAYS / 7} weeks’ written notice of a commission change (clause 2(d) of the instructor agreement). Choose a date on or after ${longDate(dayKey(new Date(Date.now() + COMMISSION_NOTICE_DAYS * 86_400_000), DEFAULT_TIMEZONE))}, or explain why less notice is fine (for example, the fee is going down or the instructor agreed).`, 'invalid-argument');
+  return why;
 }
 
 async function refreshAll(versions?: CommissionVersion[]) {
@@ -269,14 +301,20 @@ export const saveCommissionSettings = onCall({ ...opts, timeoutSeconds: 300 }, a
     gstOnCommission: d.gstOnCommission === true, gstIncluded: d.gstOnCommission === true && d.gstIncluded === true,
     createdMs: Date.now(), byName: actor.name, reason: reasonArg(d.reason),
   };
+  const shortNotice = noticeCheck(version.effectiveFrom, d.shortNoticeReason);
+  if (shortNotice) version.reason = `${version.reason} (less than ${COMMISSION_NOTICE_DAYS / 7} weeks’ notice: ${shortNotice})`;
   const versions = await getVersions();
   const before = inForce(versions, version.effectiveFrom) ?? activeVersion(versions, today());
+  const instructors = (await db.collection('users').where('role', '==', 'instructor').get()).docs.map(u => u.id);
+  const beforeEach = await Promise.all(instructors.map(async uid => ({ uid, p: await profileOf(uid) })));
   await db.doc(SETTINGS).set({ versions: [...versions, { ...version, by: actor.uid }], updatedAt: FieldValue.serverTimestamp() }, { merge: true });
   await logChange({ scope: 'global', kind: 'structure', before: { defaultRate: before.defaultRate, introEnabled: before.introEnabled, introRate: before.introRate, introPlaces: before.introPlaces, gstOnCommission: before.gstOnCommission === true, gstIncluded: before.gstIncluded === true },
     after: { defaultRate: version.defaultRate, introEnabled: version.introEnabled, introRate: version.introRate, introPlaces: version.introPlaces, gstOnCommission: version.gstOnCommission, gstIncluded: version.gstIncluded }, effectiveFrom: version.effectiveFrom, versionId: version.id, by: actor.uid, byName: actor.name, reason: version.reason });
   const allocation = version.effectiveFrom <= today() ? await allocateIntroPlaces(actor) : null;
+  const after = [...versions, version];
+  const noticed = await noticeOfChange(beforeEach.map(({ uid, p }) => ({ uid, before: resolveCommission({ versions, ...p }, version.effectiveFrom), after: resolveCommission({ versions: after, ...p }, version.effectiveFrom) })), version.effectiveFrom);
   await refreshAll();
-  return { ok: true, versionId: version.id, allocation };
+  return { ok: true, versionId: version.id, allocation, noticed };
 });
 
 /** Sets (rate) or removes (rate null) an instructor's custom commission from a date. */
@@ -289,7 +327,9 @@ export const setInstructorCommission = onCall(opts, async req => {
   const remove = req.data?.rate === null;
   const rate = remove ? null : rateArg(req.data?.rate, 'Commission');
   const effectiveFrom = dateArg(req.data?.effectiveFrom);
-  const reason = reasonArg(req.data?.reason);
+  const given = reasonArg(req.data?.reason);
+  const shortNotice = noticeCheck(effectiveFrom, req.data?.shortNoticeReason);
+  const reason = `${given}${shortNotice ? ` (less than ${COMMISSION_NOTICE_DAYS / 7} weeks’ notice: ${shortNotice})` : ''}`;
   const p = await profileOf(uid);
   const versions = await getVersions();
   const before = resolveCommission({ versions, ...p }, effectiveFrom);
@@ -300,7 +340,8 @@ export const setInstructorCommission = onCall(opts, async req => {
   await logChange({ scope: 'instructor', kind: remove ? 'custom_removed' : 'custom_set', instructorId: uid, instructorName: fullName(user),
     before: { rate: before.rate, category: before.category }, after: { rate: after.rate, category: after.category }, effectiveFrom, entryId: entry.id, by: actor.uid, byName: actor.name, reason });
   await refreshSummary(uid, versions);
-  return { ok: true, effective: { rate: after.rate, category: after.category, effectiveFrom } };
+  const noticed = await noticeOfChange([{ uid, before, after }], effectiveFrom);
+  return { ok: true, effective: { rate: after.rate, category: after.category, effectiveFrom }, noticed };
 });
 
 /** Cancels a scheduled change that has not taken effect yet (global version or custom entry). */
